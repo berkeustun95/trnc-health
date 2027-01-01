@@ -3,6 +3,7 @@ import {
   LANGS, checkBlock, compareRefs, refOf, parseInstant, editedVerifiedAt, textLength, questionProblems, diffFields, decide,
   openState, openLines, closesPlace, groupPlaces, prepareImport, runImport, previewLine, resultLine, refusalText, writeErrorText,
   loadQuestions, loadQuestionMode, setQuestionActive, deleteQuestion, placeLines, importFinished,
+  CALL_TIMEOUT_MS, IMPORT_BUSY, opensPlace, planImport, storedLast,
 } from '../utils/adminQuestions'
 
 const PLACE = '11111111-1111-4111-8111-111111111111'
@@ -143,9 +144,9 @@ describe('the block check', () => {
   test('nothing is previewed when the names or the stored rows cannot be read', async () => {
     const server = fakeServer()
     const noNames = { ...server.client, from: () => ({ select: () => ({ in: async () => offline }) }) }
-    expect(await prepareImport(noNames, text(), NOW)).toEqual({ ok: false, problems: [expect.stringMatching(/place names could not be read.*No connection/)] })
+    expect(await prepareImport(noNames, text(), NOW)).toEqual({ ok: false, unread: true, problems: [expect.stringMatching(/place names could not be read.*No connection/)] })
     server.hook = () => offline
-    expect((await prepareImport(server.client, text(), NOW)).problems[0]).toMatch(/stored questions could not be read/)
+    expect(await prepareImport(server.client, text(), NOW)).toMatchObject({ unread: true, problems: [expect.stringMatching(/stored questions could not be read/)] })
   })
 })
 
@@ -218,6 +219,20 @@ describe('the opening rule', () => {
     expect(openLines(place(2), null).detail).toMatch(/could not be read/)
     expect(openLines(place(1), 'on').title).toBe('Would not open')
   })
+
+  test('what opens a place', () => {
+    expect(opensPlace(place(1), 'question', 'q1')).toBe(true)
+    expect(opensPlace(place(0), 'question', 'q0')).toBe(false)
+    expect(opensPlace(place(2, false), 'story')).toBe(true)
+    expect(opensPlace(place(2), 'question', 'q2')).toBe(false)
+    expect(opensPlace(undefined, 'story')).toBe(false)
+  })
+
+  test.each([['on', 'Open to everyone'], ['testers', 'Open to testers'], ['off', 'Ready, but the questions switch is off'], [null, 'Ready']])(
+    'with the switch %s a place that meets the rule is titled "%s"', (mode, title) => {
+      expect(openLines(place(2), mode)).toMatchObject({ open: true, title })
+      expect(openLines(place(1), mode)).toMatchObject({ open: false, title: 'Would not open' })
+    })
 
   test('places and questions keep a steady order', () => {
     const q = (id, ref) => ({ id, place_id: PLACE, place_name: 'Invented Tower', source_note: `${ref} x` })
@@ -477,4 +492,114 @@ describe('a large block', () => {
     await runImport(server.client, second.items)
     expect(server.writes()).toEqual([])
   })
+})
+
+describe('one import at a time', () => {
+  // Holds the first save of `ref`; land() stores it and answers, as a slow network would.
+  const holdSave = (server, ref) => {
+    const held = {}
+    server.hook = (fn, args) => {
+      if (held.land || fn !== 'admin_save_question' || refOf(args.p_question.source_note) !== ref) return null
+      return new Promise(resolve => { held.land = () => resolve(server.apply(fn, args)) })
+    }
+    return held
+  }
+  const tick = async () => { for (let i = 0; i < 50; i++) await Promise.resolve() }
+  const refsStored = server => server.questions.map(q => refOf(q.source_note)).sort()
+
+  test('a second run beside the first is refused before it reads or writes, and nothing is stored twice', async () => {
+    const server = fakeServer()
+    const items = await preview(server)
+    const held = holdSave(server, '9.1')
+    const first = runImport(server.client, items)
+    await tick()
+    const before = server.calls.length
+    expect(await runImport(server.client, items)).toEqual({ busy: true })
+    expect(server.calls).toHaveLength(before)
+    held.land()
+    await first
+    expect(refsStored(server)).toEqual(['9.1', '9.10', '9.2'])
+    server.calls = []
+    await runImport(server.client, items)
+    expect(server.writes()).toEqual([])
+  })
+
+  test('a run whose page has gone stops before its next write', async () => {
+    const server = fakeServer()
+    const items = await preview(server)
+    const held = holdSave(server, '9.1')
+    let gone = false
+    const first = runImport(server.client, items, undefined, () => gone)
+    await tick()
+    gone = true
+    held.land()
+    expect(results(await first)).toEqual([['9.S', 'saved'], ['9.1', 'saved'], ['9.2', 'notTried'], ['9.10', 'notTried']])
+    expect(refsStored(server)).toEqual(['9.1'])
+    await importAll(server)
+    expect(refsStored(server)).toEqual(['9.1', '9.10', '9.2'])
+    expect(server.stories).toHaveLength(1)
+  })
+
+  test('a page that goes during the fresh read writes nothing', async () => {
+    const server = fakeServer()
+    const items = await preview(server)
+    let gone = false
+    server.hook = (fn, args) => { if (args.p_place_id) gone = true; return null }
+    await runImport(server.client, items, undefined, () => gone)
+    expect(server.writes()).toEqual([])
+  })
+
+  test('a write that never answers is "not known", and the hold stays until it settles', async () => {
+    const server = fakeServer()
+    const items = await preview(server)
+    const held = holdSave(server, '9.1')
+    jest.useFakeTimers()
+    try {
+      const first = runImport(server.client, items)
+      await jest.advanceTimersByTimeAsync(CALL_TIMEOUT_MS)
+      const out = await first
+      expect(results(out)).toEqual([['9.S', 'saved'], ['9.1', 'unknown'], ['9.2', 'notTried'], ['9.10', 'notTried']])
+      expect(out.stopped).toBe('NETWORK')
+      expect(await runImport(server.client, items)).toEqual({ busy: true })
+      held.land()
+      await jest.advanceTimersByTimeAsync(0)
+    } finally {
+      jest.useRealTimers()
+    }
+    await importAll(server)
+    expect(refsStored(server)).toEqual(['9.1', '9.10', '9.2'])
+  })
+
+  test('a read that never answers is no connection', async () => {
+    const never = () => new Promise(() => {})
+    const server = fakeServer()
+    const noNames = { ...server.client, from: () => ({ select: () => ({ in: never }) }) }
+    jest.useFakeTimers()
+    try {
+      const list = loadQuestions({ rpc: never })
+      const check = prepareImport(noNames, text(), NOW)
+      await jest.advanceTimersByTimeAsync(CALL_TIMEOUT_MS)
+      expect(await list).toEqual({ ok: false, code: 'NETWORK' })
+      expect(await check).toMatchObject({ ok: false, unread: true, problems: [expect.stringMatching(/No connection/)] })
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(IMPORT_BUSY).toMatch(/still finishing/)
+  })
+})
+
+test('a new question whose ref is stored under another place carries a note, and is still saved', async () => {
+  const other = { id: 'x', place_id: PLACE_2, place_name: 'Invented Gate', source_note: '9.1 · invented source', is_active: false }
+  const { places } = checkBlock(text(), NOW)
+  const items = planImport(places, { questions: [other], stories: [] })
+  expect(items.map(i => [i.ref, i.outcome, i.note])).toEqual([
+    ['9.S', 'new', undefined], ['9.1', 'new', 'This ref is already stored under Invented Gate'], ['9.2', 'new', undefined], ['9.10', 'new', undefined],
+  ])
+})
+
+test('in a result, the items that are not stored come first', () => {
+  const r = (ref, result, found) => ({ item: { ref }, result, found })
+  const order = report => storedLast(report).map(x => x.item.ref)
+  expect(order({ confirmed: true, results: [r('a', 'saved', true), r('b', 'refused', false), r('c', 'unknown', true), r('d', 'notTried', false)] })).toEqual(['b', 'd', 'a', 'c'])
+  expect(order({ confirmed: false, results: [r('a', 'saved'), r('b', 'unknown'), r('c', 'same')] })).toEqual(['b', 'a', 'c'])
 })

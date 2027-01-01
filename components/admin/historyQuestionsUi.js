@@ -8,7 +8,7 @@ export const textDirection = lang => (RTL_LANGS.includes(lang) ? s.rtl : null)
 // msg: { ok, text }
 export function Message({ msg, style }) {
   if (!msg) return null
-  return <Text style={[s.msg, msg.ok ? s.ok : s.error, style]} accessibilityRole="alert">{msg.text}</Text>
+  return <Text style={[s.msg, msg.ok ? s.ok : s.error, style]} accessibilityRole="alert" accessibilityLiveRegion="polite">{msg.text}</Text>
 }
 
 export const s = StyleSheet.create({
@@ -19,7 +19,7 @@ export const s = StyleSheet.create({
   fixed:      { flexShrink: 0 },
   card:       { backgroundColor: colors.card, borderRadius: radii.card, padding: space[12], marginBottom: space[12], ...elevation.card },
   title:      { ...type.rowTitle, color: colors.textPrimary },
-  heading:    { ...type.small, fontFamily: font.semibold, color: colors.textPrimary, marginTop: space[12] },
+  heading:    { ...type.rowTitle, color: colors.textPrimary, marginTop: space[12] },
   body:       { ...type.body, color: colors.textPrimary, marginTop: space[4] },
   meta:       { ...type.meta, color: colors.textSecondary, marginTop: space[4] },
   state:      { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, marginTop: space[4] },
@@ -41,5 +41,10 @@ export const s = StyleSheet.create({
   input:      { ...type.body, color: colors.textPrimary, minHeight: TAP, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8], textAlignVertical: 'top' },
   inputBad:   { borderColor: colors.dangerInk },
   paste:      { height: 160 },
+  // Opaque: the results scroll under it.
+  bar:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: space[12], paddingVertical: space[8], marginBottom: space[12] },
+  barActions: { marginTop: 0 },
+  stateRow:   { marginTop: space[4] },
+  flat:       { marginTop: 0 },
   choice:     { flexDirection: 'row', alignItems: 'center', gap: space[8], minHeight: TAP },
 })

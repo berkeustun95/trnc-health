@@ -18,17 +18,25 @@ const KNOWN = ['ADMIN_ONLY', 'BAD_SHAPE', 'MISSING_LANGUAGE', 'NOT_VERIFIED', 'P
 const ITEM_REFUSALS = ['BAD_SHAPE', 'MISSING_LANGUAGE', 'NOT_VERIFIED', 'PLACE_NOT_FOUND', 'NOT_FOUND']
 // Codes after which a write may or may not have landed.
 export const ANSWER_LOST = ['NETWORK', 'UNKNOWN', 'UNREADABLE']
+export const CALL_TIMEOUT_MS = 30000
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 
+// A request that never answers counts as no connection. It is not cancelled: a write may still land.
 async function call(run, read) {
+  let timer
   try {
-    const { data, error, status } = await run()
+    const late = new Promise(resolve => { timer = setTimeout(resolve, CALL_TIMEOUT_MS, null) })
+    const answer = await Promise.race([new Promise(resolve => resolve(run())), late])
+    if (answer === null) return { ok: false, code: 'NETWORK' }
+    const { data, error, status } = answer
     if (error) return { ok: false, code: drawErrorCode(error, status, KNOWN) }
     const out = read ? read(data) : {}
     return out ? { ok: true, code: null, ...out } : { ok: false, code: 'UNREADABLE' }
   } catch {
     return { ok: false, code: 'UNKNOWN' }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -226,16 +234,31 @@ export function openState(place) {
   return { open: toAdd.length === 0 && toSwitchOn.length === 0, active, toAdd, toSwitchOn }
 }
 
+const withActive = (place, type, id, is_active) => (type === 'story'
+  ? { ...place, story: { ...place.story, is_active } }
+  : { ...place, questions: place.questions.map(q => (q.id === id ? { ...q, is_active } : q)) })
+
 // Would switching this one item off (a save does that too) close a place that meets the rule now?
 export function closesPlace(place, type, id) {
   if (!place || !openState(place).open) return false
-  const off = type === 'story'
-    ? { ...place, story: { ...place.story, is_active: false } }
-    : { ...place, questions: place.questions.map(q => (q.id === id ? { ...q, is_active: false } : q)) }
-  return !openState(off).open
+  return !openState(withActive(place, type, id, false)).open
 }
 
-// The server switch is separate, so "would open" is not "people see it".
+// Would switching this one item on make a place meet the rule that does not now?
+export function opensPlace(place, type, id) {
+  if (!place || openState(place).open) return false
+  return openState(withActive(place, type, id, true)).open
+}
+
+const SWITCH_LINES = {
+  on: 'The questions switch is on for everyone.',
+  testers: 'The questions switch is on testers only.',
+  off: 'The questions switch is off, so nobody sees it.',
+}
+export const switchLine = mode => SWITCH_LINES[mode] ?? 'The questions switch could not be read.'
+const OPEN_TITLES = { on: 'Open to everyone', testers: 'Open to testers', off: 'Ready, but the questions switch is off' }
+
+// The server switch is separate, so meeting the rule is not "people see it".
 export function openLines(place, mode) {
   const { open, toAdd, toSwitchOn } = openState(place)
   if (!open) {
@@ -243,11 +266,7 @@ export function openLines(place, mode) {
       .filter(([, what]) => what.length).map(([label, what]) => `${label}: ${what.join(' and ')}.`).join(' ')
     return { open, title: 'Would not open', detail }
   }
-  const detail = mode === 'on' ? 'The questions switch is on for everyone.'
-    : mode === 'testers' ? 'The questions switch is on testers only.'
-    : mode === 'off' ? 'The questions switch is off, so nobody sees it.'
-    : 'The questions switch could not be read.'
-  return { open, title: 'Would open', detail }
+  return { open, title: OPEN_TITLES[mode] ?? 'Ready', detail: switchLine(mode) }
 }
 
 export const MODE_LINES = {
@@ -407,7 +426,18 @@ export function decide(item, rows) {
   return { outcome: fields.length === 0 ? 'same' : row.is_active ? 'live' : 'change', row, fields }
 }
 
-export const planImport = (places, rows) => blockItems(places).map(item => ({ ...item, ...decide(item, rows) }))
+// A note, not a refusal: the same ref under another place is usually a wrong place_id.
+function elsewhereNote(item, { questions }) {
+  const names = questions.filter(r => r.place_id.toLowerCase() !== item.placeId && refOf(r.source_note) === item.ref)
+    .map(r => r.place_name ?? 'Unnamed place')
+  return names.length ? `This ref is already stored under ${[...new Set(names)].join(', ')}` : null
+}
+
+export const planImport = (places, rows) => blockItems(places).map(item => {
+  const planned = { ...item, ...decide(item, rows) }
+  const note = item.type === 'question' && planned.outcome === 'new' ? elsewhereNote(item, rows) : null
+  return note ? { ...planned, note } : planned
+})
 
 // One line per place of the block: what is stored there (each ref once), plus, in a preview, what the import would add.
 export function placeLines(items, { questions, stories }, preview = false) {
@@ -426,18 +456,18 @@ export function placeLines(items, { questions, stories }, preview = false) {
   })
 }
 
-// → { ok: true, items, places } or { ok: false, problems }. Nothing is previewed unless every check passed.
+// → { ok: true, items, places } or { ok: false, problems, unread? } (unread: something could not be read). Nothing is previewed unless every check passed.
 export async function prepareImport(client, text, now = Date.now()) {
   const { places, problems } = checkBlock(text, now)
   const ids = [...new Set(places.map(p => p.id).filter(Boolean))]
   if (ids.length) {
     const read = await loadPlaceNames(client, ids)
-    if (!read.ok) return { ok: false, problems: [`The place names could not be read, so nothing can be previewed. ${refusalText(read.code)}`, ...problems] }
+    if (!read.ok) return { ok: false, unread: true, problems: [`The place names could not be read, so nothing can be previewed. ${refusalText(read.code)}`, ...problems] }
     problems.push(...nameProblems(places, read.names))
   }
   if (problems.length) return { ok: false, problems }
   const rows = await loadQuestions(client, null)
-  if (!rows.ok) return { ok: false, problems: [`The stored questions could not be read, so nothing can be previewed. ${refusalText(rows.code)}`] }
+  if (!rows.ok) return { ok: false, unread: true, problems: [`The stored questions could not be read, so nothing can be previewed. ${refusalText(rows.code)}`] }
   const items = planImport(places, rows)
   return { ok: true, items, places: placeLines(items, rows, true) }
 }
@@ -451,16 +481,46 @@ async function writeItem(client, item, row) {
   return saveQuestion(client, row ? { ...item.data, id: row.id } : item.data)
 }
 
+export const IMPORT_BUSY = 'An earlier import is still finishing. Wait a moment, then check the block again.'
+
+// Module level on purpose: a run goes on after the page is gone, and a second one beside it would store questions twice.
+let importHeld = false
+
+// One run at a time → { busy: true } for a second one, which reads and writes nothing. The hold ends when the run is over AND every
+// request it sent has really settled, not merely timed out. `left` says the page is gone: nothing more is written.
+export async function runImport(client, items, onProgress, left = () => false) {
+  if (importHeld) return { busy: true }
+  importHeld = true
+  let unsettled = 0
+  let over = false
+  const release = () => { if (over && unsettled === 0) importHeld = false }
+  const settled = () => { unsettled -= 1; release() }
+  const watched = {
+    rpc: (...args) => {
+      unsettled += 1
+      const request = new Promise(resolve => resolve(client.rpc(...args)))
+      request.then(settled, settled)
+      return request
+    },
+  }
+  try {
+    return await importItems(watched, items, onProgress, left)
+  } finally {
+    over = true
+    release()
+  }
+}
+
 // One item at a time, each decided again from a fresh read of its place. Only saves: this never switches anything on.
 // result: 'saved' | 'same' | 'live' | 'twice' | 'changed' | 'refused' | 'unknown' | 'notTried'
-export async function runImport(client, items, onProgress) {
+async function importItems(client, items, onProgress, left) {
   const results = []
   let stopped = null
   for (const item of items) {
     onProgress?.(results.length, items.length)
     const done = (result, code = null) => results.push({ item, result, code })
     if (!willWrite(item)) { done(item.outcome); continue }
-    if (stopped) { done('notTried'); continue }
+    if (stopped || left()) { done('notTried'); continue }
     const fresh = await loadQuestions(client, item.placeId)
     if (!fresh.ok) { stopped = fresh.code; done('notTried'); continue }
     const now = decide(item, fresh)
@@ -470,6 +530,7 @@ export async function runImport(client, items, onProgress) {
       done(now.outcome === 'live' || now.outcome === 'twice' ? now.outcome : 'changed')
       continue
     }
+    if (left()) { done('notTried'); continue }
     const res = await writeItem(client, item, now.row)
     if (res.ok) { done('saved'); continue }
     if (ITEM_REFUSALS.includes(res.code)) { done('refused', res.code); continue }
@@ -495,6 +556,12 @@ export const importFinished = ({ confirmed, results }) =>
 
 const BEFORE = { new: 'New: will be added, switched off', same: 'Identical: skipped', change: 'Will change, stays off', live: 'Switched on and different: left alone', twice: 'Refused: two stored questions have this ref' }
 export const previewLine = item => (item.outcome === 'change' ? `${BEFORE.change}: ${item.fields.join('; ')}` : BEFORE[item.outcome])
+
+// The items whose pasted text is not on the server come first.
+export function storedLast({ results, confirmed }) {
+  const stored = r => (confirmed ? !!r.found : r.result === 'saved' || r.result === 'same')
+  return [...results].sort((a, b) => stored(a) - stored(b))
+}
 
 export function resultLine({ result, code, found }, confirmed) {
   switch (result) {

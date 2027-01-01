@@ -5779,7 +5779,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const reportsBackRef = useRef(null)
   const usersBackRef = useRef(null)
   const questionsBackRef = useRef(null)
-  // Set only while History questions is on screen: its unsaved text is asked about before a tap on either bar leaves it.
+  // Set only while History questions is on screen: whatever would leave it asks about unsaved text first, and waits out a write.
   const questionsLeaveRef = useRef(null)
   const leaveThen = go => { if (!questionsLeaveRef.current?.(go)) go() }
   // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
@@ -5809,12 +5809,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
     if (!openRequest) return
     // A tab switch now would lose an un-copied Restaurant PIN; left unconsumed, the request runs when the lock clears.
     if (pinBusy) return
-    clearSearch()
-    setTab(openRequest.tab)
-    setShell('more')
-    setStatsOpen(false)
-    if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
-    if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)
+    leaveThen(() => {
+      clearSearch()
+      setTab(openRequest.tab)
+      setShell('more')
+      setStatsOpen(false)
+      if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
+      if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)
+    })
     onOpenRequestHandled?.()
   }, [openRequest?.at, pinBusy])
 
@@ -5916,7 +5918,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         {shell === 'more' && (
       <View style={s.container}>
         <View style={s.moreTop}>
-          <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => signOutThisDevice()} accessibilityRole="button" accessibilityLabel="Sign out">
+          <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => leaveThen(() => signOutThisDevice())} accessibilityRole="button" accessibilityLabel="Sign out">
             <Text style={s.signOutText}>Sign out</Text>
           </TouchableOpacity>
         </View>
@@ -5979,7 +5981,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
               chain, so the Explore module is previewed from here. REMOVE at Slice 5 when
               the real customer tile ships (gated on MODULE_FLAGS.explore). */}
           {onShowExplore && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExplore} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowExplore)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="map-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Open Explore (preview)</Text>
             </TouchableOpacity>
@@ -5988,7 +5990,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {/* Dev-only (utils/exploreReview.js): App.js passes this only when EXPLORE_REVIEW,
               which a release bundle folds to false. */}
           {onShowExploreReview && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExploreReview} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowExploreReview)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="walk-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Keşfet map (review mode)</Text>
             </TouchableOpacity>
@@ -5997,7 +5999,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {/* Same reason as Explore above: admins never reach the customer module chain, so
               the dark Student Hub (MODULE_FLAGS.studentHub) is previewed from here. */}
           {onShowStudentHub && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowStudentHub} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowStudentHub)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="school-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Open Student Hub (preview)</Text>
             </TouchableOpacity>
@@ -6021,7 +6023,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             </View>
           )}
           {onShowDovec && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowDovec} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowDovec)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="business-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Open Döveç projects (preview)</Text>
             </TouchableOpacity>

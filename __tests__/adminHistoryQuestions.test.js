@@ -2,6 +2,13 @@
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, Feather: () => null }))
 
 const mockRpc = {}
+const mockDialog = {}
+// The real dialog; only its latest onConfirm is kept, to replay a second tap that lands after the first.
+jest.mock('../components/ui/ConfirmDialog', () => {
+  const Real = jest.requireActual('../components/ui/ConfirmDialog').default
+  const { createElement } = require('react')
+  return { __esModule: true, default: props => { mockDialog.onConfirm = props.onConfirm; return createElement(Real, props) } }
+})
 jest.mock('../lib/supabase', () => ({
   supabase: {
     rpc: jest.fn(async (name, args) => {
@@ -17,7 +24,7 @@ import { StyleSheet } from 'react-native'
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native'
 import { supabase } from '../lib/supabase'
 import HistoryQuestions from '../components/admin/HistoryQuestions'
-import { LANGS } from '../utils/adminQuestions'
+import { LANGS, CALL_TIMEOUT_MS, IMPORT_BUSY } from '../utils/adminQuestions'
 jest.setTimeout(30000)
 
 const PLACE = '11111111-1111-4111-8111-111111111111'
@@ -65,9 +72,9 @@ const type = (label, value) => fireEvent.changeText(screen.getByLabelText(label)
 const back = () => act(async () => { backRef.current() })
 
 test.each([
-  [1, 'Would not open', /Missing: 1 more switched-on question\./],
-  [2, 'Would open', /switch is off, so nobody sees it/],
-  [3, 'Would open', /switch is off, so nobody sees it/],
+  [1, 'Would not open', /Still to switch on: 1 question\./],
+  [2, 'Ready, but the questions switch is off', /switch is off, so nobody sees it/],
+  [3, 'Ready, but the questions switch is off', /switch is off, so nobody sees it/],
 ])('%i switched-on questions', async (n, title, detail) => {
   questions = questions.map((q, i) => ({ ...q, is_active: i < n }))
   await mount()
@@ -208,6 +215,7 @@ test('Android back asks before unsaved text is dropped, then returns to the list
   await type('Question (Turkish)', 'unsaved invented text')
   await back()
   expect(screen.getByText('Discard your text?')).toBeTruthy()
+  expect(screen.getByText('Keep editing')).toBeTruthy()
   await back()
   expect(screen.getByLabelText('Question (Turkish)').props.value).toBe('unsaved invented text')
   await back()
@@ -236,6 +244,9 @@ test('import: check, preview, save once on a double tap, never switch on; a chan
   await pressLabel('Check the block')
   await screen.findByText('Preview. Nothing is saved yet')
   expect(screen.getByText('1 new · 0 will change · 1 identical · 0 switched on, left alone · 0 refused')).toBeTruthy()
+  expect(screen.getByText('Places (1)')).toBeTruthy()
+  expect(screen.getByText('Items (2)')).toBeTruthy()
+  expect(screen.getByText('Save 1')).toBeTruthy()
 
   await type('Block to import', `${pasted} `)
   expect(screen.queryByText('Preview. Nothing is saved yet')).toBeNull()
@@ -312,4 +323,150 @@ test('import: a switched-on row left alone does not count as unsaved text', asyn
   await back()
   expect(screen.queryByText('Discard your text?')).toBeNull()
   expect(screen.queryByLabelText('Block to import')).toBeNull()
+})
+
+test.each([['testers', 'Open to testers'], ['on', 'Open to everyone']])('with the switch %s an open place says "%s"', async (value, title) => {
+  mode = value
+  await mount()
+  expect(screen.getByText(title)).toBeTruthy()
+})
+
+test('the switch-on dialog says when this opens the place', async () => {
+  mode = 'on'
+  questions = [question('9.10', false), question('9.1', true)]
+  await mount()
+  await openPlace()
+  await pressLabel('Switch on the question 9.10, Invented Tower')
+  const message = screen.getByTestId('confirm-message').props.children
+  expect(message).toMatch(/This opens Invented Tower: its story and at least 2 questions will be switched on\./)
+  expect(message).toMatch(/The questions switch is on for everyone\./)
+  expect(message).not.toMatch(/Questions switch:/)
+})
+
+test('a second confirm tap that lands after the dialog closed does nothing', async () => {
+  mockRpc.admin_set_question_active = data(null)
+  await mount()
+  await openPlace()
+  await pressLabel('Switch on the question 9.10, Invented Tower')
+  await confirm('Switch on')
+  await act(async () => { mockDialog.onConfirm() })
+  await screen.findByText(/^Switched on the question 9\.10/)
+  expect(writes()).toHaveLength(1)
+})
+
+test('a write whose list cannot be read again says the screen still shows the old state', async () => {
+  mockRpc.admin_set_question_active = () => { mockRpc.admin_list_checkin_questions = offline; return data(null) }
+  await mount()
+  await openPlace()
+  await pressLabel('Switch on the question 9.10, Invented Tower')
+  await confirm('Switch on')
+  await screen.findByText('Switched on the question 9.10, Invented Tower. The list could not be read again, so it still shows the old state.')
+})
+
+test('a switch that never answers unlocks the page as "not known"', async () => {
+  mockRpc.admin_set_question_active = () => new Promise(() => {})
+  await mount()
+  await openPlace()
+  jest.useFakeTimers()
+  try {
+    await pressLabel('Switch on the question 9.10, Invented Tower')
+    await confirm('Switch on')
+    expect(onBusyChange).toHaveBeenLastCalledWith(true)
+    await act(() => jest.advanceTimersByTimeAsync(CALL_TIMEOUT_MS))
+    expect(screen.getByText('No connection. It is not known whether the change was saved.')).toBeTruthy()
+    expect(onBusyChange).toHaveBeenLastCalledWith(false)
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('with all languages shown, each option line is named', async () => {
+  await mount()
+  await openPlace()
+  expect(screen.queryByText('Arabic')).toBeNull()
+  await pressLabel('Show the other languages of the question 9.1, Invented Tower')
+  expect(screen.getAllByText('Arabic')).toHaveLength(4)
+})
+
+test('a problem in a folded language opens it, and says where it is once folded again', async () => {
+  questions = [{ ...question('9.1', false), question_i18n: { ...langs('q'), German: '' } }]
+  await mount()
+  await openPlace()
+  await pressLabel('Edit the question 9.1, Invented Tower')
+  expect(await screen.findByLabelText('Question (German)')).toBeTruthy()
+  await pressLabel('Hide the other languages in the editor')
+  expect(screen.getByText('Fix: question in German is blank (under the other seven languages)')).toBeTruthy()
+})
+
+test('import: a ref stored under another place is pointed out on the item', async () => {
+  questions = [...questions, { ...question('9.3', false), id: 'other', place_id: '22222222-2222-4222-8222-222222222222', place_name: 'Invented Gate' }]
+  await mount()
+  await pressLabel('Import questions and stories')
+  await type('Block to import', pasted)
+  await pressLabel('Check the block')
+  await screen.findByText('This ref is already stored under Invented Gate')
+  expect(screen.getByLabelText('Save 1 imported item')).toBeTruthy()
+})
+
+test('import: a check that could not read says so, not "1 problem"', async () => {
+  await mount()
+  await pressLabel('Import questions and stories')
+  mockRpc.admin_list_checkin_questions = offline
+  await type('Block to import', pasted)
+  await pressLabel('Check the block')
+  await screen.findByText('Could not check the block')
+  expect(screen.queryByText(/1 problem/)).toBeNull()
+})
+
+const twoNew = () => {
+  const one = JSON.parse(pasted).places[0].questions[0]
+  return emptyPlaceBlock([one, { ...one, ref: '9.4', source_note: '9.4 · invented source', question_i18n: langs('invented second') }])
+}
+const landQuestion = args => {
+  const id = `id-${args.p_question.source_note.split(' ')[0]}`
+  questions = [...questions, { ...base, ...args.p_question, id, is_active: false }]
+  return data(id)
+}
+
+test('import: in the result, what was not stored comes first', async () => {
+  mockRpc.admin_save_question = args => (args.p_question.source_note.startsWith('9.4') ? refusal('BAD_SHAPE') : landQuestion(args))
+  await mount()
+  await pressLabel('Import questions and stories')
+  await type('Block to import', twoNew())
+  await pressLabel('Check the block')
+  await screen.findByText('Save 2')
+  await pressLabel('Save 2 imported items')
+  await screen.findByText('Result')
+  expect(screen.getAllByText(/^Invented Tower, /)[0].props.children).toBe('Invented Tower, question 9.4')
+})
+
+test('import: a run left behind writes no more, and a second one is refused until it is over', async () => {
+  let land
+  mockRpc.admin_save_question = args => (land ? landQuestion(args) : new Promise(resolve => { land = () => resolve(landQuestion(args)) }))
+  const checkAndSave = async () => {
+    await pressLabel('Import questions and stories')
+    await type('Block to import', twoNew())
+    await pressLabel('Check the block')
+    await screen.findByText('Preview. Nothing is saved yet')
+    await pressLabel('Save 2 imported items')
+  }
+  const first = await render(<HistoryQuestions backRef={backRef} />)
+  await screen.findByText('Invented Tower')
+  await checkAndSave()
+  await waitFor(() => expect(calls('admin_save_question')).toHaveLength(1))
+  await first.unmount()
+
+  await mount()
+  await checkAndSave()
+  await screen.findByText(IMPORT_BUSY)
+  expect(calls('admin_save_question')).toHaveLength(1)
+  await act(async () => { land() })
+  expect(calls('admin_save_question')).toHaveLength(1)
+
+  await pressLabel('Check the block')
+  await screen.findByText('Save 1')
+  await pressLabel('Save 1 imported item')
+  await screen.findByText('Questions found on the server: 2 of 2 expected')
+  expect(calls('admin_save_question')).toHaveLength(2)
+  expect(questions.filter(q => /^9\.3|^9\.4/.test(q.source_note))).toHaveLength(2)
 })

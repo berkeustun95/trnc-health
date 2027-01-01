@@ -1,7 +1,7 @@
 // The editor of one stored question or story, all nine languages. Saving always stores it switched off (the server's rule),
 // so the page warns first when it is on. The typed text stays here until the server has accepted it.
 import { useState, useEffect } from 'react'
-import { View, Text, TextInput, ScrollView, TouchableOpacity } from 'react-native'
+import { View, Text, TextInput, ScrollView, TouchableOpacity, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, press } from '../../constants/theme'
@@ -12,6 +12,9 @@ import {
 import KeyboardAwareForm from '../KeyboardAwareForm'
 import Button from '../ui/Button'
 import { Message, textDirection, s } from './historyQuestionsUi'
+
+// phone-pad is the Android keyboard with digits and a hyphen.
+const DATE_KEYBOARD = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'phone-pad'
 
 const byLanguage = map => Object.fromEntries(LANGS.map(l => [l, String(map?.[l] ?? '')]))
 
@@ -24,14 +27,14 @@ const formOf = (type, row) => ({
   date: dateOf(row.verified_at),
 })
 
-function Input({ label, value, onChange, limit, lang, multiline = true, editable }) {
+function Input({ label, value, onChange, limit, lang, multiline = true, editable, keyboardType }) {
   const length = textLength(value)
   const over = limit && length > limit
   return (
     <View>
       <Text style={s.label}>{label}</Text>
       <TextInput style={[s.input, textDirection(lang), over && s.inputBad]} value={value} onChangeText={onChange} multiline={multiline}
-        editable={editable} autoCorrect={false} autoCapitalize="none" spellCheck={false} accessibilityLabel={label} />
+        editable={editable} keyboardType={keyboardType} autoCorrect={false} autoCapitalize="none" spellCheck={false} accessibilityLabel={label} />
       {!!limit && <Text style={[s.meta, over && s.error]}>{length} / {limit}{over ? ' (too long)' : ''}</Text>}
     </View>
   )
@@ -68,6 +71,10 @@ export default function HistoryQuestionEditor({ type, row, isOn, place, placeNam
     ? { place_id: row.place_id, story_i18n: form.text, source_note: form.note, verified_at: when.value }
     : { id: row.id, place_id: row.place_id, kind: form.kind, question_i18n: form.text, options_i18n: form.options, correct_index: form.correct, source_note: form.note, verified_at: when.value }
   const problems = [...(story ? storyProblems(next) : questionProblems(next)), ...(when.problem ? [when.problem] : [])]
+  const inHidden = p => LANGS.slice(MAIN_LANGS.length).some(l => p.includes(` in ${l}`))
+  const hiddenProblem = problems.some(inHidden)
+  // Opened when such a problem appears, not held open: fixing it must not fold the fields away mid-typing.
+  useEffect(() => { if (hiddenProblem) setOthers(true) }, [hiddenProblem])
   const oldRef = refOf(row.source_note)
   const refChanged = !story && !!oldRef && refOf(form.note) !== oldRef
   const refWarning = `The source note no longer starts with "${oldRef}". The next import would not recognise this question and would add a second copy.`
@@ -127,10 +134,12 @@ export default function HistoryQuestionEditor({ type, row, isOn, place, placeNam
           )}
 
           <Input label="Source note" value={form.note} limit={LIMITS.note} editable={!busy} onChange={v => set({ note: v })} />
-          {refChanged && <Text style={s.error} accessibilityRole="alert">{refWarning}</Text>}
-          <Input label="Checked date (YYYY-MM-DD)" value={form.date} multiline={false} editable={!busy} onChange={v => set({ date: v })} />
+          {refChanged && <Text style={s.error} accessibilityRole="alert" accessibilityLiveRegion="polite">{refWarning}</Text>}
+          <Input label="Checked date (YYYY-MM-DD)" value={form.date} multiline={false} editable={!busy} keyboardType={DATE_KEYBOARD} onChange={v => set({ date: v })} />
 
-          {problems.map(p => <Text key={p} style={s.error}>{`Fix: ${p}`}</Text>)}
+          {problems.map(p => (
+            <Text key={p} style={s.error} accessibilityLiveRegion="polite">{`Fix: ${p}${!others && inHidden(p) ? ' (under the other seven languages)' : ''}`}</Text>
+          ))}
           <Message msg={msg} />
           <View style={s.actions}>
             <Button title="Save" wrap loading={busy} disabled={problems.length > 0} onPress={pressSave} accessibilityLabel={`Save ${what}`} />

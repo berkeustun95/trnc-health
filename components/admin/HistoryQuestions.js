@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, press } from '../../constants/theme'
 import {
-  LANGS, MAIN_LANGS, MODE_LINES, refOf, dateOf, groupPlaces, openState, openLines, closesPlace,
+  LANGS, MAIN_LANGS, MODE_LINES, refOf, dateOf, groupPlaces, openState, openLines, closesPlace, opensPlace, switchLine,
   loadQuestions, loadQuestionMode, setQuestionActive, setStoryActive, deleteQuestion, deleteStory, refusalText, writeErrorText,
 } from '../../utils/adminQuestions'
 import Button from '../ui/Button'
@@ -20,6 +20,8 @@ import { Message, textDirection, s } from './historyQuestionsUi'
 const MODE_NAMES = { off: 'Off', testers: 'Testers only', on: 'On for everyone' }
 const LIST = { name: 'list' }
 const EMPTY_READ = { value: null, code: null }
+const STILL_BUSY = 'Still saving. Wait for it to finish, then tap again.'
+const STALE_LIST = 'The list could not be read again, so it still shows the old state.'
 
 function Texts({ map, langs, style }) {
   return langs.map(l => (
@@ -31,12 +33,18 @@ function Texts({ map, langs, style }) {
 }
 
 function Options({ options, correct, langs }) {
+  const named = langs.length > MAIN_LANGS.length
   return [0, 1, 2].map(i => (
     <View key={i} style={[s.option, correct === i && s.right]} accessible>
       <Ionicons name={correct === i ? 'checkmark-circle' : 'ellipse-outline'} size={18} color={correct === i ? colors.successInk : colors.textSecondary} />
       <View style={s.rowText}>
         {correct === i && <Text style={s.rightLabel}>Right answer</Text>}
-        {langs.map(l => <Text key={l} style={[s.body, textDirection(l)]}>{options?.[i]?.[l] || `Missing (${l})`}</Text>)}
+        {langs.map(l => (
+          <View key={l}>
+            {named && <Text style={s.meta}>{l}</Text>}
+            <Text style={[s.body, textDirection(l)]}>{options?.[i]?.[l] || `Missing (${l})`}</Text>
+          </View>
+        ))}
       </View>
     </View>
   ))
@@ -87,7 +95,10 @@ function PlaceCard({ place, mode, open, onToggle, others, onToggleOthers, ...act
         <View style={s.rowText}>
           <Text style={s.title}>{place.name}</Text>
           <Text style={s.meta}>{summary}</Text>
-          <Text style={[s.state, !lines.open && s.closed]}>{lines.title}</Text>
+          <View style={[s.row, s.stateRow]}>
+            <Ionicons name={lines.open ? 'checkmark-circle' : 'lock-closed'} size={16} color={lines.open ? colors.successInk : colors.textSecondary} />
+            <Text style={[s.state, s.flat, s.rowText, !lines.open && s.closed]}>{lines.title}</Text>
+          </View>
           <Text style={s.meta}>{lines.detail}</Text>
         </View>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={colors.primaryDark} />
@@ -123,15 +134,16 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
   const alive = useRef(true)
   const dirtyRef = useRef(null)
 
-  // A failed reload keeps what was already on screen.
+  // A failed reload keeps what was already on screen. false = the list could not be read.
   const load = useCallback(async () => {
     const at = ++seq.current
     setLoading(true)
     const [rows, sw] = await Promise.all([loadQuestions(supabase), loadQuestionMode(supabase)])
-    if (!alive.current || at !== seq.current) return
+    if (!alive.current || at !== seq.current) return true
     setData(prev => (rows.ok ? { value: { questions: rows.questions, stories: rows.stories }, code: null } : { value: prev.value, code: rows.code }))
     setMode(prev => (sw.ok ? { value: sw.mode, code: null } : { value: prev.value, code: sw.code }))
     setLoading(false)
+    return rows.ok
   }, [])
 
   useEffect(() => {
@@ -153,12 +165,15 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
       await run()
     } finally {
       busyRef.current = false
-      if (alive.current) setBusy(false)
+      if (alive.current) {
+        setBusy(false)
+        setMsg(m => (m?.text === STILL_BUSY ? null : m))
+      }
     }
   }, [])
 
   const askDiscard = useCallback(then => setConfirm({
-    title: 'Discard your text?', message: 'What you typed here has not been saved.', confirmLabel: 'Discard', destructive: true,
+    title: 'Discard your text?', message: 'What you typed here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', destructive: true,
     run: () => { setView(LIST); then?.() },
   }), [])
 
@@ -168,10 +183,12 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
     askDiscard()
   }, [askDiscard])
 
-  // For a tap that would unmount the page: with unsaved text it asks and holds `go` until Discard; otherwise it is not used.
+  // For a tap that would unmount the page: while something is being written it refuses and says why; with unsaved text it asks and
+  // holds `go` until Discard. false = nothing to protect, the caller goes on.
   useEffect(() => {
     if (!leaveRef) return undefined
     leaveRef.current = go => {
+      if (busyRef.current) { setMsg({ ok: false, text: STILL_BUSY }); return true }
       if (!dirtyRef.current?.()) return false
       askDiscard(go)
       return true
@@ -193,10 +210,14 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
   const places = data.value ? groupPlaces(data.value.questions, data.value.stories) : []
   const placeOf = row => places.find(p => p.id === row.place_id)
 
-  const write = (run, done) => exclusive(async () => {
+  const done = (text, read) => setMsg({ ok: true, text: read ? text : `${text} ${STALE_LIST}` })
+
+  const write = (run, text) => exclusive(async () => {
     const res = await run()
-    await load()
-    if (alive.current) setMsg(res.ok ? { ok: true, text: done } : { ok: false, text: writeErrorText(res.code) })
+    const read = await load()
+    if (!alive.current) return
+    if (res.ok) done(text, read)
+    else setMsg({ ok: false, text: writeErrorText(res.code) })
   })
 
   const onSwitch = (kind, row, what) => {
@@ -206,8 +227,9 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
       `Switched ${on ? 'on' : 'off'} the ${what}.`,
     )
     if (on) {
-      const audience = mode.value ? MODE_LINES[mode.value] : 'The questions switch could not be read.'
-      setConfirm({ title: 'Switch it on?', message: `Switch on the ${what}.\n\nQuestions switch: ${audience}`, confirmLabel: 'Switch on', run })
+      const place = placeOf(row)
+      const opens = opensPlace(place, kind, row.id) ? `This opens ${place.name}: its story and at least 2 questions will be switched on.` : null
+      setConfirm({ title: 'Switch it on?', message: [`Switch on the ${what}.`, opens, switchLine(mode.value)].filter(Boolean).join('\n\n'), confirmLabel: 'Switch on', run })
     } else if (closesPlace(placeOf(row), kind, row.id)) {
       setConfirm({
         title: 'This closes the place', confirmLabel: 'Switch off', destructive: true, run,
@@ -224,10 +246,16 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
   const onEdit = (kind, row) => { setMsg(null); setView({ name: 'editor', type: kind, row }) }
 
   const saved = async (ok, text) => {
-    await load()
+    const read = await load()
     if (!ok || !alive.current) return
     setView(LIST)
-    setMsg({ ok: true, text })
+    done(text, read)
+  }
+
+  // The import has its own report; only a list that stayed old needs saying.
+  const imported = async wrote => {
+    const read = await load()
+    if (!read && wrote && alive.current) setMsg({ ok: false, text: `Saved. ${STALE_LIST}` })
   }
 
   const current = view.name !== 'editor' || !data.value ? null
@@ -244,7 +272,7 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
           <Text style={s.title} accessibilityRole="header">Questions switch</Text>
           <Text style={s.state}>{mode.value ? MODE_NAMES[mode.value] : loading ? 'Reading…' : 'Could not be read'}</Text>
           {!!mode.value && <Text style={s.meta}>{MODE_LINES[mode.value]}</Text>}
-          {!!mode.code && <Text style={s.error} accessibilityRole="alert">{refusalText(mode.code)}</Text>}
+          {!!mode.code && <Text style={s.error} accessibilityRole="alert" accessibilityLiveRegion="polite">{refusalText(mode.code)}</Text>}
           <Text style={s.meta}>It cannot be changed from this page.</Text>
           <View style={s.actions}>
             <Button title="Import" wrap disabled={busy} onPress={() => { setMsg(null); setView({ name: 'import' }) }} accessibilityLabel="Import questions and stories" />
@@ -254,7 +282,7 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
 
         {!!data.code && (
           <View style={s.card}>
-            <Text style={s.error} accessibilityRole="alert">
+            <Text style={s.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
               {`${data.value ? 'Could not read again, showing the last list. ' : 'The questions could not be read. '}${refusalText(data.code)}`}
             </Text>
             <Button title="Try again" variant="secondary" onPress={load} accessibilityLabel="Try reading the questions again" style={s.gapTop} />
@@ -275,11 +303,11 @@ export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
           placeName={view.row.place_name ?? 'Unnamed place'} busy={busy} ask={setConfirm} exclusive={exclusive} dirtyRef={dirtyRef}
           onCancel={leave} onSaved={saved} />
       )}
-      {view.name === 'import' && <HistoryImport busy={busy} exclusive={exclusive} dirtyRef={dirtyRef} onClose={leave} onSaved={load} />}
+      {view.name === 'import' && <HistoryImport busy={busy} exclusive={exclusive} dirtyRef={dirtyRef} onClose={leave} onSaved={imported} />}
 
       <ConfirmDialog visible={confirm !== null} title={confirm?.title ?? ''} message={confirm?.message} confirmLabel={confirm?.confirmLabel ?? 'OK'}
-        cancelLabel="Back" destructive={confirm?.destructive === true} lang="English" stacked
-        onCancel={() => setConfirm(null)} onConfirm={() => { const { run } = confirm; setConfirm(null); run() }} />
+        cancelLabel={confirm?.cancelLabel ?? 'Back'} destructive={confirm?.destructive === true} lang="English" stacked
+        onCancel={() => setConfirm(null)} onConfirm={() => { const run = confirm?.run; setConfirm(null); run?.() }} />
     </View>
   )
 }
