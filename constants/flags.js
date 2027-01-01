@@ -225,7 +225,7 @@ export const HOME_LAYOUT_LIVE = true
 
 // The district landmark photo behind the top of the new Home. false = production renders today's Home exactly.
 // Dev bundles and ADA Preview show it through HOME_LANDMARK in constants/redesign.js.
-export const HOME_LANDMARK_LIVE = false
+export const HOME_LANDMARK_LIVE = true
 
 // The app-wide redesign (feat/redesign). false = today's app in EVERY release build and
 // OTA, whatever this branch contains. The redesign renders when REDESIGN_LIVE is true, in a
