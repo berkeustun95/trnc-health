@@ -817,3 +817,7 @@ export const MAP_NOW_LIVE = true
 // nothing new and draw pushes / notification rows behave exactly as today. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview
 // show them through CHECKIN_DRAW in constants/redesign.js; the server switch still decides whether anything appears.
 export const CHECKIN_DRAW_LIVE = false
+
+// Admin tool "History questions" (check-in questions and stories). Same pattern as CHECKIN_DRAW_LIVE, through
+// CHECKIN_QUESTIONS in constants/redesign.js. NOT a MODULE_FLAGS key.
+export const CHECKIN_QUESTIONS_LIVE = false
