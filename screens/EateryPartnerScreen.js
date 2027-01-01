@@ -16,7 +16,7 @@ import { logContactEvent, newId } from '../utils/logContactEvent'
 import { openEaterySite } from '../utils/eaterySite'
 import { supabase, isGuest } from '../lib/supabase'
 import { IS_PREVIEW, EATERY_DEMO, CONTACT_LOGGING, partnerContactNumbers, effectiveWhatsapp, useBasket, changeQty, setLine, lineKey, dishQty, dishUsesSheet, clearAll, undo, dropSnapshot } from '../utils/eateryBasket'
-import { loadBook, setLastUsed, loadPickupPhone, savePickupPhone, clearPickupPhone } from '../utils/eateryAddress'
+import { loadBook, setLastUsed, loadPickupPhone, savePickupPhone, clearPickupPhone, watchSender } from '../utils/eateryAddress'
 import { basketPhoneText } from '../utils/eateryAddressCore'
 import { QtyStepper, DishAddButton, DishOptionsSheet, OrderBar, BasketPage, SiteHandoff } from '../components/EateryOrder'
 import AddressEditor from '../components/AddressEditor'
@@ -520,6 +520,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     const contact = own ? { phone: own.value, note, delivery } : null
     const expected = own ? orderExpected(sent) : null
     const userId = session?.user?.id
+    const stillSender = watchSender(userId)
     let requestId = null
     if (own) {
       const key = JSON.stringify(placeOrderArgs(partner.id, sent, mode, null, expected, contact))
@@ -536,7 +537,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
         answered = true
         if (autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))) { kind = 'waiting'; if (data.code) hideAutoOrder(data.code) }
         else {
-          if (autoOrderUnplaced(own, data)) ({ data, error } = await plainOrder())
+          if (autoOrderUnplaced(own, data)) ({ data, error } = stillSender() ? await plainOrder() : { data: null, error: null })
           if (error || !data) kind = orderErrorKind(error)
           // auto: the server already matched the prices and is sending, so it is placed whatever the client check says.
           else { kind = data.auto === true ? null : orderCheck(sent, data); if (!kind) res = data }
@@ -546,6 +547,11 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     if (own) settleAutoAttempt(userId, partner.id, answered, kind)
     sendingRef.current = false
     setSending(false)
+    // The account changed while the server answered: WhatsApp would open with the last person's address, in front of the next one.
+    if (res?.auto !== true && !stillSender()) {
+      if (res?.code) hideAutoOrder(res.code)
+      return
+    }
     if (!res) {
       // 'lost': the order may have landed. The same tap again reuses its request id.
       setOrderError(kind)

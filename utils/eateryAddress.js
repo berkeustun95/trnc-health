@@ -34,6 +34,13 @@ export function setPickupPhoneUser(userId) {
   phoneUser = userId ?? null
   if (before && before !== phoneUser) clearPickupPhone()
 }
+// Taken when an order is sent, asked when its answer arrives: is its sender still the one signed in? Nobody reported both times
+// (a start offline) counts as unchanged.
+export function watchSender(userId) {
+  const sender = userId ?? null
+  const unknown = phoneUser === null
+  return () => phoneUser === sender || (unknown && phoneUser === null)
+}
 // true = kept for this account.
 export async function savePickupPhone(value, userId) {
   const v = pickupPhoneValue(value)
