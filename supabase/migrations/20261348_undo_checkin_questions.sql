@@ -10,7 +10,7 @@
 -- WHAT IS LOST, FOR GOOD: every question, every place story and every attempt. Nothing else holds a copy.
 --   EXPORT FIRST, signed in to the app as an admin: admin_list_checkin_questions() returns all questions and stories as one JSON value.
 -- WHAT STAYS: every check-in and every ticket, bonus tickets from right answers included.
--- IT REFUSES: while the questions switch is 'testers' or 'on'; while 20261344 or 20261345 is recorded.
+-- IT REFUSES: while the questions switch is 'testers' or 'on'; while 20261344, 20261345 or 20261355 is recorded.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 SET ROLE postgres;
@@ -28,7 +28,7 @@ BEGIN
     RAISE EXCEPTION 'REFUSING: 20261343_checkin_questions.sql is not recorded in the ledger, there is nothing to undo. Nothing applied.';
   END IF;
   SELECT string_agg(filename, ', ' ORDER BY filename) INTO v_later FROM public.schema_migrations_applied
-   WHERE filename IN ('20261344_checkin_photos.sql','20261345_hidden_spots.sql');
+   WHERE filename IN ('20261344_checkin_photos.sql','20261345_hidden_spots.sql','20261355_checkin_questions_state.sql');
   IF v_later IS NOT NULL THEN
     RAISE EXCEPTION 'REFUSING: undo the later files first (still applied: %). Nothing applied.', v_later;
   END IF;
@@ -103,7 +103,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261348_undo_checkin_questions.sql', '7d6e35f13a8b7eed1e7090207def17a313fb41e2680892e0c889b7b6ecab6f32')
+VALUES ('20261348_undo_checkin_questions.sql', '5d8bd0faffe6e4f059fa71c7e9f378101ba7460ac6214c496620129940c6098b')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

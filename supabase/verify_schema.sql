@@ -1368,6 +1368,10 @@ WITH report AS (
     ('20261343_checkin_questions','admin_set_question_active'),
     ('20261343_checkin_questions','admin_set_place_story_active'),
     ('20261343_checkin_questions','admin_list_checkin_questions'),
+    -- question_state and the admin delete functions (20261355): registered ahead of the apply; red until it runs.
+    ('20261355_checkin_questions_state','question_state'),
+    ('20261355_checkin_questions_state','admin_delete_question'),
+    ('20261355_checkin_questions_state','admin_delete_place_story'),
     -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
     ('20261342_checkin_draw','draw_notify'),
     ('20261342_checkin_draw','get_draw_status'),
@@ -3017,6 +3021,10 @@ WITH report AS (
     ('20261343_checkin_questions','admin_set_question_active'),
     ('20261343_checkin_questions','admin_set_place_story_active'),
     ('20261343_checkin_questions','admin_list_checkin_questions'),
+    -- question_state and the admin delete functions (20261355): registered ahead of the apply; red until it runs.
+    ('20261355_checkin_questions_state','question_state'),
+    ('20261355_checkin_questions_state','admin_delete_question'),
+    ('20261355_checkin_questions_state','admin_delete_place_story'),
     -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
     ('20261342_checkin_draw','get_draw_status'),
     ('20261342_checkin_draw','get_draw_rules'),
@@ -5783,6 +5791,50 @@ WITH report AS (
          AND to_regprocedure('private.question_langs()') IS NULL AND to_regprocedure('private.question_text_ok(jsonb,integer,boolean)') IS NULL AND to_regprocedure('private.question_options_ok(jsonb,boolean)') IS NULL AND to_regprocedure('private.question_lang(uuid,text)') IS NULL AND to_regprocedure('private.question_served(uuid,text,timestamptz)') IS NULL AND to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)') IS NULL AND to_regprocedure('private.question_answer(uuid,uuid,integer,text,timestamptz)') IS NULL AND to_regprocedure('private.question_cleanup(timestamptz)') IS NULL AND to_regprocedure('public.question_start(uuid,uuid,text,boolean)') IS NULL AND to_regprocedure('public.question_answer(uuid,integer,text)') IS NULL AND to_regprocedure('public.question_close(uuid)') IS NULL AND to_regprocedure('public.admin_save_question(jsonb)') IS NULL AND to_regprocedure('public.admin_save_place_story(jsonb)') IS NULL AND to_regprocedure('public.admin_set_question_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_set_place_story_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_list_checkin_questions(uuid)') IS NULL
          AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'question-cleanup') END
   -- 1348-END
+  -- 1355-BEGIN
+  -- 20261355 (question_state, when a place is served, admin delete): red until applied, never an error. Filtered once the held undo 20261356 is recorded and 20261355 is not, or 20261348 is recorded and 20261343 is not.
+  -- The switch, the questions and the stories are not asserted: they change from Admin.
+  UNION ALL SELECT '20261355_checkin_questions_state','question_state and the two admin deletes are for authenticated only, the private ones and question_start for no API role; all DEFINER with a pinned search_path; both state functions STABLE',
+    (SELECT count(*) = 6 AND bool_and(COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL AND (v.s NOT LIKE '%.question_state(%' OR p.provolatile = 's')
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.question_place_open(uuid)', ''),
+                     ('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)', ''),
+                     ('private.question_state(uuid,uuid,timestamptz)', ''),
+                     ('public.question_state(uuid)', 'authenticated'),
+                     ('public.admin_delete_question(uuid)', 'authenticated'),
+                     ('public.admin_delete_place_story(uuid)', 'authenticated')) v(s, g))
+  UNION ALL SELECT '20261355_checkin_questions_state','a place is served only with an active story and 2 active questions, and question_start asks',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_place_open(uuid)')), '') LIKE '%s.place_id = p_place_id AND s.is_active%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_place_open(uuid)')), '') LIKE '%x.place_id = p_place_id AND x.is_active) >= 2%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)')), '') LIKE '%IF NOT private.question_place_open(c.place_id) THEN RAISE EXCEPTION ''NO_QUESTION''%'
+  UNION ALL SELECT '20261355_checkin_questions_state','question_state: the caller''s own check-in, the switch, the ban, the day''s attempt, the 15 minutes and the place; signed-out and guests come in as nobody',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_state(uuid,uuid,timestamptz)')), '') LIKE '%private.part_mode(p_uid, ''questions'')%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_state(uuid,uuid,timestamptz)')), '') LIKE '%p.ugc_banned_until > p_now%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_state(uuid,uuid,timestamptz)')), '') LIKE '%k.id = p_checkin_id AND k.user_id = p_uid%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_state(uuid,uuid,timestamptz)')), '') LIKE '%x.user_id = p_uid AND x.place_id = c.place_id AND x.day = c.checked_in_on%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_state(uuid,uuid,timestamptz)')), '') LIKE '%interval ''15 minutes''%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_state(uuid,uuid,timestamptz)')), '') LIKE '%private.question_place_open(c.place_id)%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.question_state(uuid)')), '') LIKE '%private.question_state(private.draw_caller(), p_checkin_id, now())%'
+  UNION ALL SELECT '20261355_checkin_questions_state','admin delete: gate, row locked, only when switched off; a question with an attempt outside the testers stays',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_question(uuid)')), '') LIKE '%private.admin_gate()%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_place_story(uuid)')), '') LIKE '%private.admin_gate()%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_question(uuid)')), '') LIKE '%x.id = p_id FOR UPDATE%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_place_story(uuid)')), '') LIKE '%x.place_id = p_place_id FOR UPDATE%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_question(uuid)')), '') LIKE '%IF v_active THEN RAISE EXCEPTION ''STILL_ACTIVE''%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_place_story(uuid)')), '') LIKE '%IF v_active THEN RAISE EXCEPTION ''STILL_ACTIVE''%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_question(uuid)')), '') LIKE '%NOT EXISTS (SELECT 1 FROM public.checkin_testers t WHERE t.user_id = a.user_id)%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_delete_question(uuid)')), '') LIKE '%RAISE EXCEPTION ''HAS_ATTEMPTS''%'
+  -- 1355-END
+  -- 1356-BEGIN
+  -- 20261356 (the undo of 20261355, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261355 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261356_undo_checkin_questions_state','undone state: pending until 20261356 is applied; then (20261355 not recorded) the new functions are gone and question_start asks nothing of them',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261356_undo_checkin_questions_state.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261355_checkin_questions_state.sql') THEN true
+    ELSE to_regprocedure('private.question_place_open(uuid)') IS NULL AND to_regprocedure('private.question_state(uuid,uuid,timestamptz)') IS NULL AND to_regprocedure('public.question_state(uuid)') IS NULL AND to_regprocedure('public.admin_delete_question(uuid)') IS NULL AND to_regprocedure('public.admin_delete_place_story(uuid)') IS NULL
+         AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)')), '') NOT LIKE '%private.question_place_open%' END
+  -- 1356-END
   -- 1344-BEGIN
   -- 20261344_checkin_photos (check-in photos): red until applied, never an error. Filtered once the held undo 20261347 is recorded and 20261344 is not.
   -- The switch and the photos are not asserted: they change from the app.
@@ -11607,6 +11659,8 @@ WITH report AS (
      AND NOT (r.migration = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
      AND NOT (r.migration = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
      AND NOT (r.migration = '20261345_hidden_spots' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql')))
+     AND NOT (r.migration = '20261355_checkin_questions_state' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261356_undo_checkin_questions_state.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261355_checkin_questions_state.sql'))
+                                                                      OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql'))))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
