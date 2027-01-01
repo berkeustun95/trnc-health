@@ -1,10 +1,11 @@
 // Delivery address book, the pure half (no AsyncStorage, so plain Node can test it). utils/eateryAddress.js is the storage half.
 // This file must not import supabase or logContactEvent (test-eatery-order.mjs).
-import { oneLine, normalizePhone, sanitizeAddressField, addressKind, addressComplete, ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX } from '../constants/eatery.js'
+import { oneLine, normalizePhone, normalizeOrderPhone, formatPhone, sanitizeAddressField, addressKind, addressComplete, ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX } from '../constants/eatery.js'
 
 export { ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX }
 export const BOOK_KEY = 'ada.eateryAddresses.v1'
 export const OLD_KEY = 'ada.eateryAddress.v1'
+export const PICKUP_PHONE_KEY = 'ada.eateryPickupPhone.v1'
 
 export const emptyBook = () => ({ v: 1, lastUsedId: null, items: [] })
 export const makeId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
@@ -76,6 +77,26 @@ export function bookDelete(book, id) {
   return { v: 1, lastUsedId: fixLastUsed(items, book.lastUsedId), items }
 }
 export const bookSetLastUsed = (book, id) => (book.items.some(i => i.id === id) ? { ...book, lastUsedId: id } : book)
+
+// The last phone number sent with a pick-up order: ONE value, on this phone only, stored with the account it belongs to.
+// Another account's value, or anything that is not a valid order phone, reads as null.
+export const pickupPhoneValue = raw => normalizeOrderPhone(raw).value ?? null
+export const pickupPhoneEntry = (value, userId) => JSON.stringify({ u: userId, p: value })
+export async function loadPickupPhoneFrom(storage, userId) {
+  if (!userId) return null
+  try {
+    const raw = await storage.getItem(PICKUP_PHONE_KEY)
+    if (raw == null) return null
+    let e = null
+    try { e = JSON.parse(raw) } catch { /* not ours */ }
+    const v = e?.u === userId ? pickupPhoneValue(e.p) : null
+    if (!v) await storage.removeItem(PICKUP_PHONE_KEY)
+    return v
+  } catch { return null }
+}
+// The basket's phone field: what was typed ('' counts), else for a pick-up the remembered number, else the address's number.
+export const basketPhoneText = ({ typed, mode, saved, addressPhone }) =>
+  typed ?? ((mode === 'pickup' && saved ? formatPhone(saved) || saved : '') || formatPhone(addressPhone))
 
 // The one-address book of the first version: street / building / district only, no pin.
 export function bookFromOld(raw) {

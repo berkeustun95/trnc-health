@@ -258,6 +258,12 @@ node scripts/check-google-calls-anonymous.mjs || {
   exit 1
 }
 
+# Walking line: the walker's position reaches HeiGIT rounded to 4 dp (~10 m), as the policy says.
+node scripts/check-walk-leg-rounding.mjs || {
+  echo "  push blocked: walk-leg and the privacy text disagree on the ~10 m rounding (npm run walkleg:rounding)."
+  exit 1
+}
+
 # Ad placement. Blocks a push that would mount an advert on a surface the permanent
 # exclusion list forbids — duty pharmacy, emergency contacts, health facilities, search
 # results, push notifications, Ask Oli — or point one at an excluded destination.

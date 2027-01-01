@@ -4,6 +4,7 @@
 //   npm run privacy:check              # fail on drift  (web:deploy, ota)
 //   npm run privacy:check -- --warn    # report, exit 0 (pre-push)
 //   npm run privacy:check -- --self    # prove every failure path is reachable
+//   npm run privacy:check -- --release # also fail while a public copy waits in legal-pending/ (ota)
 //
 // ─── READ THIS BEFORE TRUSTING A GREEN RUN ──────────────────────────────────
 //
@@ -37,13 +38,18 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLIVE_STALE } from './lib/legal-claims.mjs'
+import { GOLIVE_STALE, publicCopy, waitingCopies, pendingProblem, pendingProblems, baseProblem, sha256, releaseProblems } from './lib/legal-claims.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
+const PUB = publicCopy(ROOT, 'docs/privacy.html')
+const WEB = publicCopy(ROOT, 'web/privacy.html')
+const WAITING = waitingCopies(ROOT)
+const NOT_YET = 'nothing yet: moved into place by the release-day PR'
+
 const COPIES = [
-  { label: 'docs/privacy.html',      path: 'docs/privacy.html',      publishes: 'GitHub Pages, on `git push`',      extract: s => s },
-  { label: 'web/privacy.html',       path: 'web/privacy.html',       publishes: '`npm run web:deploy`',             extract: s => s },
+  { label: PUB, path: PUB, publishes: PUB.startsWith('docs/') ? 'GitHub Pages, on `git push`' : NOT_YET, extract: s => s },
+  { label: WEB, path: WEB, publishes: WEB === 'web/privacy.html' ? '`npm run web:deploy`' : NOT_YET, extract: s => s },
   // MOVED 2026-09-12 out of screens/LegalScreen.js, where it was a 13KB template literal
   // inside a screen component. Repointed in the same commit as the move: this extract
   // THROWS rather than returning empty when the literal is absent, so a forgotten repoint
@@ -81,7 +87,7 @@ const LEGAL_BODIES = [
   'constants/legal/privacy.en.js', 'constants/legal/privacy.tr.js',
   'constants/legal/terms.en.js',   'constants/legal/terms.tr.js',
   'docs/privacy.html',             'docs/terms.html',
-  'web/privacy.html',
+  'web/privacy.html',              ...WAITING,
 ]
 // MŞ29454 — the TRNC company number, as UTF-8 bytes.
 const COMPANY_NO_BYTES = Buffer.from('4d c59e 32 39 34 35 34'.replace(/ /g, ''), 'hex')
@@ -140,7 +146,9 @@ const MARKERS = [
   { key: 'deleted content purge',  re: /permanently removed 30 days later/i,
     why: 'the nightly purge (20261050): soft-deleted reviews/questions/messages go after 30 days' },
   { key: 'walking-path processor', re: /sent to our server, which asks openrouteservice \(run by HeiGIT/i,
-    why: 'the live walking leg: HeiGIT sees our server only, and keeps ~1 km in its logs' },
+    why: 'the live walking leg: HeiGIT sees our server only' },
+  { key: 'walking-path rounding and retention', re: /our server rounds your position to about 10 m\. HeiGIT only sees our server, never your phone\. It says it keeps full requests for up to 7 days, and after that only coordinates rounded to about 1 km\./i,
+    why: 'walk-leg sends the start at 4 dp; HeiGIT transparency statement: full requests 7 days, then 2 dp' },
   // Automatic WhatsApp orders (Berke's approved text W1–W5 2026-12-22, W7–W8 2026-12-27).
   { key: 'order record holds no contact',  re: /The order record does not contain your name, phone number, address or note\./i,
     why: 'W1: eatery_orders never holds the contact details' },
@@ -154,6 +162,8 @@ const MARKERS = [
     why: 'W1: the path where nothing reaches ADA' },
   { key: 'delivery book on-phone',         re: /save up to 10 delivery addresses, each with its name, map pin and optional phone number, in the app on your phone\. ADA receives a saved address only when you send an order to it\./i,
     why: 'the address book (ada.eateryAddresses.v1) is AsyncStorage only; the Android Google backup caveat follows' },
+  { key: 'pick-up phone on-phone',         re: /come back when you reinstall the app\. The same applies to the last phone number you enter for a pick-up order: the app keeps it on your phone so that it is filled in next time\./i,
+    why: 'ada.eateryPickupPhone.v1 is AsyncStorage only, under the same Google backup caveat' },
   { key: 'delivery pin',                   re: /The pin is saved with that address on your phone\. When you tap “Send order”, it goes to the restaurant with your order as a map link; we delete it once the message reaches the restaurant's phone, and after 2 hours at the latest\./i,
     why: 'W2' },
   { key: 'Meta processes the message',     re: /Meta processes the message in order to deliver it\. We use the setting under which Meta keeps the message on its servers for no more than 1 hour\./i,
@@ -288,8 +298,10 @@ const GOLIVE_FLAG = 'studentHub'
 // asks the same question of the published URLs, and two copies of this list would drift
 // into a pair that reports something neither of them means. One owner.
 const GOLIVE_COPIES = [
-  { label: 'docs/privacy.html',              path: 'docs/privacy.html',              lang: 'en' },
-  { label: 'web/privacy.html',               path: 'web/privacy.html',               lang: 'en' },
+  { label: PUB,                              path: PUB,                              lang: 'en' },
+  // Still the public texts until the release-day move.
+  ...['docs/privacy.html', 'web/privacy.html'].filter(p => p !== PUB && p !== WEB).map(p => ({ label: p, path: p, lang: 'en' })),
+  { label: WEB,                              path: WEB,                              lang: 'en' },
   { label: 'constants/legal/privacy.en.js',  path: 'constants/legal/privacy.en.js',  lang: 'en' },
   { label: 'constants/legal/privacy.tr.js',  path: 'constants/legal/privacy.tr.js',  lang: 'tr' },
 ]
@@ -459,6 +471,7 @@ const TR_SENTENCES = [
   { key: 'TR status change window',        text: 'Restoran, siparişin durumunu oluşturulmasından sonraki 12 saat boyunca değiştirebilir.' },
   { key: 'TR change/delete in basket',    text: 'Her birini sepette istediğiniz zaman değiştirebilir veya silebilirsiniz.' },
   { key: 'TR Android backup',             text: "Android'de, ADA'nın diğer uygulama verileri gibi, telefonunuzun kendi Google yedeğine dahil olabilir ve uygulamayı yeniden yüklediğinizde geri gelebilir." },
+  { key: 'TR pick-up phone on-phone',      text: 'Gel-al siparişinde en son yazdığınız telefon numarası için de aynısı geçerlidir: bir sonraki siparişte hazır gelmesi için uygulama onu telefonunuzda saklar.' },
   { key: 'TR delivery location bullet',   text: '• Teslimat konumu — adrese teslim için kapınızı haritada işaretlersiniz; haritayı kaydırmak konum izni gerektirmez. “Şu anki konumumu kullan”, izin verirseniz telefonunuzun konumunu yalnızca pini yerleştirmek için kullanır. Pin, o adresle birlikte telefonunuzda saklanır. “Siparişi gönder”e dokunduğunuzda siparişinizle birlikte harita bağlantısı olarak restorana gider; mesaj restoranın telefonuna ulaşınca, en geç 2 saat sonra sileriz.' },
   { key: 'TR onboarding counts',           text: "Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adımların ve hangi bildirim sorularının gösterildiğini, bunlarda hangi düğmelere dokunulduğunu ve ADA bildirim izni istediğinde verilen yanıtları sayarız. Yalnızca adımı ya da yanıtı, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları bu ekranları iyileştirmek için kullanırız. 90 gün sonra otomatik olarak silinirler; Android'de denediğimiz bir bildirim sorusuna ait sayılar (sorunun gösterilmesi ve verilen yanıtlar) ise 180 gün sonra silinir." },
   { key: 'TR update counts', text: "Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında bir pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler." },
@@ -552,7 +565,7 @@ function self() {
   const cases = [
     ['date drift in one copy', () => [copies.map((c,i) => i===0 ? {...c, text: c.text.replace(/Last updated:\s*[A-Za-z]+(?: \d{1,2},)? \d{4}/, 'Last updated: June 2026')} : c), columns],
       ([cs]) => /June 2026/.test(cs[0].text)],
-    ['30-day rule dropped from web copy', () => [copies.map(c => c.label.startsWith('web') ? {...c, text: c.text.replace(/deleted automatically after 30 days/ig, 'kept')} : c), columns],
+    ['30-day rule dropped from web copy', () => [copies.map(c => c.label === WEB ? {...c, text: c.text.replace(/deleted automatically after 30 days/ig, 'kept')} : c), columns],
       ([cs]) => !/deleted automatically after 30 days/i.test(cs[1].text)],
     ['under-13 sentence dropped from in-app copy', () => [copies.map(c => c.label.startsWith('constants/legal') ? {...c, text: c.text.replace(/we do not store that date/ig, 'we store it')} : c), columns],
       ([cs]) => !/we do not store that date/i.test(cs[2].text)],
@@ -596,17 +609,17 @@ function self() {
         texts['constants/legal/privacy.tr.js'] += '\nVerileriniz diğer müşterilere hiçbir zaman görünmez.\n'
         return [copies, columns, { flagOn: true, texts }]
       },
-      ([,,w]) => !/never visible to other customers/i.test(w.texts['web/privacy.html'])
+      ([,,w]) => !/never visible to other customers/i.test(w.texts[WEB])
              && /diğer müşterilere hiçbir zaman görünmez/i.test(w.texts['constants/legal/privacy.tr.js'])],
     // ── Check-ins tripwire: the flag on, against copy WITHOUT the disclosure (injected by
     //    stripping the English marker, so the case stays reachable after the policy lands).
     ['check-ins go live without the disclosure',
       () => {
         const texts = { ...realWorld.texts }
-        texts['web/privacy.html'] = texts['web/privacy.html'].replace(/within 150 metres of the place/g, 'nearby')
+        texts[WEB] = texts[WEB].replace(/within 150 metres of the place/g, 'nearby')
         return [copies, columns, { ...realWorld, checkinsOn: true, texts }]
       },
-      ([,,w]) => w.checkinsOn === true && !/within 150 metres of the place/.test(w.texts['web/privacy.html'])],
+      ([,,w]) => w.checkinsOn === true && !/within 150 metres of the place/.test(w.texts[WEB])],
     ['check-ins live, Turkish copy missing the switch',
       () => {
         const texts = { ...realWorld.texts }
@@ -617,17 +630,17 @@ function self() {
     ['check-ins live, a copy not naming Google as recipient of the position',
       () => {
         const texts = { ...realWorld.texts }
-        texts['docs/privacy.html'] = (texts['docs/privacy.html'] ?? '').replace(/independent controller/g, 'partner')
+        texts[PUB] = (texts[PUB] ?? '').replace(/independent controller/g, 'partner')
         return [copies, columns, { ...realWorld, checkinsOn: true, texts }]
       },
-      ([,,w]) => w.checkinsOn === true && !/independent controller/.test(w.texts['docs/privacy.html'] ?? '')],
+      ([,,w]) => w.checkinsOn === true && !/independent controller/.test(w.texts[PUB] ?? '')],
     ['voice input on, docs copy without the microphone line',
       () => {
         const texts = { ...realWorld.texts }
-        texts['docs/privacy.html'] = (texts['docs/privacy.html'] ?? '').replace(/ADA never records or stores audio/g, 'ADA may keep audio')
+        texts[PUB] = (texts[PUB] ?? '').replace(/ADA never records or stores audio/g, 'ADA may keep audio')
         return [copies, columns, { ...realWorld, voiceOn: true, texts }]
       },
-      ([,,w]) => w.voiceOn === true && !/ADA never records or stores audio/.test(w.texts['docs/privacy.html'] ?? '')],
+      ([,,w]) => w.voiceOn === true && !/ADA never records or stores audio/.test(w.texts[PUB] ?? '')],
     ['voice input on, Turkish copy without the microphone line',
       () => {
         const texts = { ...realWorld.texts }
@@ -637,7 +650,7 @@ function self() {
       ([,,w]) => w.voiceOn === true && !/ADA hiçbir zaman ses kaydetmez veya saklamaz/.test(w.texts['constants/legal/privacy.tr.js'])],
     ['Turkish phone phrase dropped', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('yazdığınız telefon numarası, ', '') }],
       ([,,w]) => !w.trText.includes('yazdığınız telefon numarası, ')],
-    ['onboarding counts: 90 days changed in the web copy', () => [copies.map(c => c.label.startsWith('web') ? {...c, text: c.text.replace(/automatically after 90 days; the counts/, 'automatically after 60 days; the counts')} : c), columns],
+    ['onboarding counts: 90 days changed in the web copy', () => [copies.map(c => c.label === WEB ? {...c, text: c.text.replace(/automatically after 90 days; the counts/, 'automatically after 60 days; the counts')} : c), columns],
       ([cs]) => cs.some(c => /60 days; the counts/.test(c.text))],
     ['onboarding counts: 180 days changed in Turkish', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('ise 180 gün sonra', 'ise 90 gün sonra') }],
       ([,,w]) => w.trText.includes('ise 90 gün sonra')],
@@ -647,6 +660,18 @@ function self() {
       ([,,w]) => w.trText.includes('en fazla 20 teslimat adresini')],
   ]
   let bad = 0
+  const doc = v => `<p>Version ${v}</p>`
+  const pendingOk = pendingProblem('x', doc('2026-12-31'), doc('2026-12-28.2')) === null && pendingProblem('x', null, doc('2026-12-31')) === null
+  const pendingRed = pendingProblem('x', doc('2026-12-31'), doc('2026-12-31')) !== null
+  console.log(`    ${pendingOk && pendingRed ? '✓' : '✗'} a pending copy left behind after its release`)
+  if (!(pendingOk && pendingRed)) bad++
+  const releaseOk = releaseProblems([]).length === 0 && releaseProblems(['legal-pending/web/privacy.html']).length === 1
+  console.log(`    ${releaseOk ? '✓' : '✗'} an app update while a public copy is still waiting`)
+  if (!releaseOk) bad++
+  const baseOk = baseProblem('x', 'new', 'old', sha256('old')) === null && baseProblem('x', null, 'old', undefined) === null
+  const baseRed = baseProblem('x', 'new', 'edited', sha256('old')) !== null && baseProblem('x', 'new', 'old', undefined) !== null
+  console.log(`    ${baseOk && baseRed ? '✓' : '✗'} a public page edited while its new text waits`)
+  if (!(baseOk && baseRed)) bad++
   for (const [name, build, landed] of cases) {
     const world = build()
     if (!landed(world)) { console.error(`    ✗ ${name.padEnd(46)} MUTATION DID NOT LAND — the test is broken, not the guard`); bad++; continue }
@@ -654,7 +679,7 @@ function self() {
     if (!found.length) { console.error(`    ✗ ${name.padEnd(46)} mutation landed but the guard stayed GREEN`); bad++; continue }
     console.log(`    ✓ ${name.padEnd(46)} red: ${found[0].slice(0, 90)}`)
   }
-  console.log(`\n  ${cases.length - bad}/${cases.length} failure paths reachable`)
+  console.log(`\n  ${cases.length + 3 - bad}/${cases.length + 3} failure paths reachable`)
   return bad === 0 ? 0 : 1
 }
 
@@ -689,6 +714,9 @@ catch (e) { console.error(`\n  FAIL — ${e.message}`); process.exit(warnOnly ? 
   if (!ok) problems.push('App.js no longer rounds the weather request to 0.1° — the Location section promises "about 10 km". Change the code and all copies together.')
   console.log(`\n  weather precision (App.js ↔ policy)\n    ${ok ? '✓ App.js rounds to 0.1° (~10 km), as the policy says' : '✗ App.js rounding no longer matches "about 10 km"'}`)
 }
+
+problems.push(...pendingProblems(ROOT))
+if (process.argv.includes('--release')) problems.push(...releaseProblems(WAITING))
 
 if (!problems.length) {
   console.log('\n  PASS — the three FILES agree.')
