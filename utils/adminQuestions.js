@@ -205,17 +205,25 @@ export function groupPlaces(questions, stories) {
   return [...places.values()].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1))
 }
 
+// "2 questions" when none is there yet, "1 more question" when one is.
+function moreQuestions(have) {
+  const n = MIN_QUESTIONS - have
+  return `${n}${have ? ' more' : ''} question${n === 1 ? '' : 's'}`
+}
+
 // private.question_place_open: an active story and at least two active questions.
+// A thing that is not stored yet is "to add"; one that is stored but off is only "to switch on".
 export function openState(place) {
+  const stored = place.questions.length
   const active = place.questions.filter(q => q.is_active).length
-  const missing = []
-  if (!place.story) missing.push('a story')
-  else if (!place.story.is_active) missing.push('the story switched on')
-  if (active < MIN_QUESTIONS) {
-    const n = MIN_QUESTIONS - active
-    missing.push(`${n} more switched-on question${n === 1 ? '' : 's'}`)
-  }
-  return { open: missing.length === 0, active, missing }
+  const toAdd = []
+  const toSwitchOn = []
+  if (!place.story) toAdd.push('a story')
+  else if (!place.story.is_active) toSwitchOn.push('the story')
+  if (stored < MIN_QUESTIONS) toAdd.push(moreQuestions(stored))
+  const off = MIN_QUESTIONS - active - Math.max(0, MIN_QUESTIONS - stored)
+  if (off > 0) toSwitchOn.push(`${off} question${off === 1 ? '' : 's'}`)
+  return { open: toAdd.length === 0 && toSwitchOn.length === 0, active, toAdd, toSwitchOn }
 }
 
 // Would switching this one item off (a save does that too) close a place that meets the rule now?
@@ -229,8 +237,12 @@ export function closesPlace(place, type, id) {
 
 // The server switch is separate, so "would open" is not "people see it".
 export function openLines(place, mode) {
-  const { open, missing } = openState(place)
-  if (!open) return { open, title: 'Would not open', detail: `Missing: ${missing.join(' and ')}.` }
+  const { open, toAdd, toSwitchOn } = openState(place)
+  if (!open) {
+    const detail = [['Still to add', toAdd], ['Still to switch on', toSwitchOn]]
+      .filter(([, what]) => what.length).map(([label, what]) => `${label}: ${what.join(' and ')}.`).join(' ')
+    return { open, title: 'Would not open', detail }
+  }
   const detail = mode === 'on' ? 'The questions switch is on for everyone.'
     : mode === 'testers' ? 'The questions switch is on testers only.'
     : mode === 'off' ? 'The questions switch is off, so nobody sees it.'
@@ -397,7 +409,24 @@ export function decide(item, rows) {
 
 export const planImport = (places, rows) => blockItems(places).map(item => ({ ...item, ...decide(item, rows) }))
 
-// → { ok: true, items } or { ok: false, problems }. Nothing is previewed unless every check passed.
+// One line per place of the block: what is stored there (each ref once), plus, in a preview, what the import would add.
+export function placeLines(items, { questions, stories }, preview = false) {
+  const names = new Map(items.map(i => [i.placeId, i.placeName]))
+  return [...names].map(([placeId, name]) => {
+    const here = r => r.place_id.toLowerCase() === placeId
+    const kept = { story: stories.find(here) ?? null, questions: questions.filter(here) }
+    const adds = preview ? items.filter(i => i.placeId === placeId && i.outcome === 'new') : []
+    const story = !!kept.story || adds.some(i => i.type === 'story')
+    const count = new Set(kept.questions.map(q => refOf(q.source_note) || q.id)).size + adds.filter(i => i.type === 'question').length
+    const toAdd = [...(story ? [] : ['a story']), ...(count < MIN_QUESTIONS ? [moreQuestions(count)] : [])]
+    const outlook = openState(kept).open ? 'It would already open with what is switched on.'
+      : toAdd.length ? `Will not open yet. Missing: ${toAdd.join(' and ')}.`
+      : `It can open once its story and at least ${MIN_QUESTIONS} questions are switched on.`
+    return { placeId, name, line: `${count} question${count === 1 ? '' : 's'} stored${preview ? ' after this import' : ''}. ${outlook}` }
+  })
+}
+
+// → { ok: true, items, places } or { ok: false, problems }. Nothing is previewed unless every check passed.
 export async function prepareImport(client, text, now = Date.now()) {
   const { places, problems } = checkBlock(text, now)
   const ids = [...new Set(places.map(p => p.id).filter(Boolean))]
@@ -409,7 +438,8 @@ export async function prepareImport(client, text, now = Date.now()) {
   if (problems.length) return { ok: false, problems }
   const rows = await loadQuestions(client, null)
   if (!rows.ok) return { ok: false, problems: [`The stored questions could not be read, so nothing can be previewed. ${refusalText(rows.code)}`] }
-  return { ok: true, items: planImport(places, rows) }
+  const items = planImport(places, rows)
+  return { ok: true, items, places: placeLines(items, rows, true) }
 }
 
 export const willWrite = item => item.outcome === 'new' || item.outcome === 'change'
@@ -456,8 +486,12 @@ export async function runImport(client, items, onProgress) {
     const of = expected.filter(r => r.item.type === type)
     return { expected: of.length, found: back.ok ? of.filter(r => r.found).length : null }
   }
-  return { results, stopped, confirmed: back.ok, stories: tally('story'), questions: tally('question') }
+  return { results, stopped, confirmed: back.ok, places: back.ok ? placeLines(items, back) : null, stories: tally('story'), questions: tally('question') }
 }
+
+// Nothing of the pasted text is left to save: each item is on the server as pasted, or is one the import never writes.
+export const importFinished = ({ confirmed, results }) =>
+  confirmed && results.every(r => r.result === 'live' || r.result === 'twice' || ((r.result === 'saved' || r.result === 'same') && r.found))
 
 const BEFORE = { new: 'New: will be added, switched off', same: 'Identical: skipped', change: 'Will change, stays off', live: 'Switched on and different: left alone', twice: 'Refused: two stored questions have this ref' }
 export const previewLine = item => (item.outcome === 'change' ? `${BEFORE.change}: ${item.fields.join('; ')}` : BEFORE[item.outcome])

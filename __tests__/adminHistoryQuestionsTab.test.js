@@ -28,3 +28,45 @@ test('History questions is listed under More and loads only when opened', async 
   await screen.findByText(/questions could not be read/)
   expect(reads()).toEqual(['admin_get_checkin_parts', 'admin_list_checkin_questions'])
 })
+
+const openImport = async typed => {
+  await render(<AdminScreen session={{ user: { id: 'admin-1' } }} lang="Turkish" />)
+  await fireEvent.press(await screen.findByLabelText('More'))
+  await fireEvent.press(screen.getByText('History questions'))
+  await fireEvent.press(await screen.findByLabelText('Import questions and stories'))
+  if (typed) await fireEvent.changeText(screen.getByLabelText('Block to import'), typed)
+}
+const last = label => { const all = screen.getAllByText(label); return all[all.length - 1] }
+const bars = [
+  ['another tool', () => screen.getByText('Changes')],
+  ['another bottom tab', () => screen.getByLabelText('Home')],
+]
+
+test.each(bars)('unsaved text is asked about before %s leaves the page', async (_, target) => {
+  await openImport('invented unsaved text')
+  await fireEvent.press(target())
+  expect(screen.getByText('Discard your text?')).toBeTruthy()
+  await fireEvent.press(last('Back'))
+  expect(screen.queryByText('Discard your text?')).toBeNull()
+  expect(screen.getByLabelText('Block to import')).toBeTruthy()
+
+  await fireEvent.press(target())
+  await fireEvent.press(last('Discard'))
+  expect(screen.queryByLabelText('Block to import')).toBeNull()
+  expect(screen.queryByLabelText('Import questions and stories')).toBeNull()
+})
+
+test.each(bars)('with nothing typed, %s is opened at once', async (_, target) => {
+  await openImport()
+  await fireEvent.press(target())
+  expect(screen.queryByText('Discard your text?')).toBeNull()
+  expect(screen.queryByLabelText('Block to import')).toBeNull()
+})
+
+test('tapping the tool or the tab already open asks nothing and keeps the text', async () => {
+  await openImport('invented unsaved text')
+  await fireEvent.press(screen.getByText('History questions'))
+  await fireEvent.press(screen.getByLabelText('More'))
+  expect(screen.queryByText('Discard your text?')).toBeNull()
+  expect(screen.getByLabelText('Block to import')).toBeTruthy()
+})

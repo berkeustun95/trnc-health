@@ -108,7 +108,7 @@ const toggled = (set, key) => {
   return next
 }
 
-export default function HistoryQuestions({ backRef, onBusyChange }) {
+export default function HistoryQuestions({ backRef, leaveRef, onBusyChange }) {
   const [data, setData] = useState(EMPTY_READ)
   const [mode, setMode] = useState(EMPTY_READ)
   const [loading, setLoading] = useState(true)
@@ -157,14 +157,27 @@ export default function HistoryQuestions({ backRef, onBusyChange }) {
     }
   }, [])
 
+  const askDiscard = useCallback(then => setConfirm({
+    title: 'Discard your text?', message: 'What you typed here has not been saved.', confirmLabel: 'Discard', destructive: true,
+    run: () => { setView(LIST); then?.() },
+  }), [])
+
   const leave = useCallback(() => {
     if (busyRef.current) return
     if (!dirtyRef.current?.()) { setView(LIST); return }
-    setConfirm({
-      title: 'Discard your text?', message: 'What you typed here has not been saved.', confirmLabel: 'Discard', destructive: true,
-      run: () => setView(LIST),
-    })
-  }, [])
+    askDiscard()
+  }, [askDiscard])
+
+  // For a tap that would unmount the page: with unsaved text it asks and holds `go` until Discard; otherwise it is not used.
+  useEffect(() => {
+    if (!leaveRef) return undefined
+    leaveRef.current = go => {
+      if (!dirtyRef.current?.()) return false
+      askDiscard(go)
+      return true
+    }
+    return () => { leaveRef.current = null }
+  }, [leaveRef, askDiscard])
 
   useEffect(() => {
     if (!backRef) return undefined

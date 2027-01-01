@@ -265,3 +265,51 @@ test('import: a bad block lists its problems and offers no save', async () => {
   await screen.findByText(/Nothing can be saved: 1 problem/)
   expect(screen.queryByLabelText(/^Save \d+ imported/)).toBeNull()
 })
+
+const emptyPlaceBlock = questions => JSON.stringify({
+  version: 1,
+  places: [{ ...JSON.parse(pasted).places[0], questions }],
+})
+
+test.each([
+  ['a story and no question', [], 1,
+    '0 questions stored after this import. Will not open yet. Missing: 2 questions.',
+    '0 questions stored. Will not open yet. Missing: 2 questions.',
+    'Still to add: 2 questions. Still to switch on: the story.'],
+  ['a single question', JSON.parse(pasted).places[0].questions, 2,
+    '1 question stored after this import. Will not open yet. Missing: 1 more question.',
+    '1 question stored. Will not open yet. Missing: 1 more question.',
+    'Still to add: 1 more question. Still to switch on: the story and 1 question.'],
+])('import of %s: preview, save and the list say what is missing', async (_, list, count, before, after, detail) => {
+  questions = []
+  stories = []
+  mockRpc.admin_save_place_story = args => { stories = [{ ...base, ...args.p_story, is_active: false }]; return data(null) }
+  mockRpc.admin_save_question = args => { questions = [{ ...base, ...args.p_question, id: 'id-9.3', is_active: false }]; return data('id-9.3') }
+  await render(<HistoryQuestions backRef={backRef} />)
+  await screen.findByText(/No questions or stories are stored yet/)
+  await pressLabel('Import questions and stories')
+  await type('Block to import', emptyPlaceBlock(list))
+  await pressLabel('Check the block')
+  await screen.findByText(before)
+  await pressLabel(`Save ${count} imported ${count === 1 ? 'item' : 'items'}`)
+  await screen.findByText(after)
+  await pressLabel('Back to the list')
+  expect(screen.queryByText('Discard your text?')).toBeNull()
+  expect(screen.getByText(detail)).toBeTruthy()
+})
+
+test('import: a switched-on row left alone does not count as unsaved text', async () => {
+  mockRpc.admin_save_question = args => { questions = [...questions, { ...base, ...args.p_question, id: 'id-9.3', is_active: false }]; return data('id-9.3') }
+  const place = JSON.parse(pasted).places[0]
+  const live = { ...place.questions[0], ref: '9.1', source_note: '9.1 · invented source' }
+  await mount()
+  await pressLabel('Import questions and stories')
+  await type('Block to import', emptyPlaceBlock([...place.questions, live]))
+  await pressLabel('Check the block')
+  await screen.findByText(/1 switched on, left alone/)
+  await pressLabel('Save 1 imported item')
+  await screen.findByText('Questions found on the server: 1 of 1 expected')
+  await back()
+  expect(screen.queryByText('Discard your text?')).toBeNull()
+  expect(screen.queryByLabelText('Block to import')).toBeNull()
+})

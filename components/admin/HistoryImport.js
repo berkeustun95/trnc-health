@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { View, Text, TextInput, ScrollView } from 'react-native'
 import { supabase } from '../../lib/supabase'
-import { ANSWER_LOST, prepareImport, runImport, willWrite, previewLine, resultLine, refusalText } from '../../utils/adminQuestions'
+import { ANSWER_LOST, prepareImport, runImport, importFinished, willWrite, previewLine, resultLine, refusalText } from '../../utils/adminQuestions'
 import KeyboardAwareForm from '../KeyboardAwareForm'
 import Button from '../ui/Button'
 import { s } from './historyQuestionsUi'
@@ -23,8 +23,17 @@ function Items({ rows, line }) {
   })
 }
 
+function Places({ rows }) {
+  return rows.map(p => (
+    <View key={p.placeId} style={s.item} accessible>
+      <Text style={s.heading}>{p.name}</Text>
+      <Text style={s.body}>{p.line}</Text>
+    </View>
+  ))
+}
+
 function Report({ report }) {
-  const { results, stopped, confirmed, stories, questions } = report
+  const { results, stopped, confirmed, places, stories, questions } = report
   return (
     <View style={s.card}>
       <Text style={s.title} accessibilityRole="header">Result</Text>
@@ -42,6 +51,7 @@ function Report({ report }) {
         </Text>
       )}
       <Text style={s.meta}>Nothing was switched on.</Text>
+      {!!places && <Places rows={places} />}
       <Items rows={results} line={r => resultLine(r, confirmed)} />
     </View>
   )
@@ -93,7 +103,7 @@ export default function HistoryImport({ busy, exclusive, dirtyRef, onClose, onSa
 
   const save = () => exclusive(async () => {
     const result = await runImport(supabase, preview.items, (n, of) => alive.current && setProgress(`Saving ${n + 1} of ${of}…`))
-    done.current = result.confirmed && result.results.every(r => (r.result === 'saved' || r.result === 'same') && r.found)
+    done.current = importFinished(result)
     if (alive.current) { setProgress(null); show(null, result) }
     await onSaved()
   })
@@ -126,6 +136,7 @@ export default function HistoryImport({ busy, exclusive, dirtyRef, onClose, onSa
             <Text style={s.title} accessibilityRole="header">Preview. Nothing is saved yet</Text>
             <Text style={s.body}>{OUTCOMES.map(([k, label]) => `${preview.items.filter(i => i.outcome === k).length} ${label}`).join(' · ')}</Text>
             {writes === 0 && <Text style={s.state}>There is nothing to save.</Text>}
+            <Places rows={preview.places} />
             <Items rows={preview.items} line={previewLine} />
           </View>
         )}

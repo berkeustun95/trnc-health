@@ -2,7 +2,7 @@
 import {
   LANGS, checkBlock, compareRefs, refOf, parseInstant, editedVerifiedAt, textLength, questionProblems, diffFields, decide,
   openState, openLines, closesPlace, groupPlaces, prepareImport, runImport, previewLine, resultLine, refusalText, writeErrorText,
-  loadQuestions, loadQuestionMode, setQuestionActive, deleteQuestion,
+  loadQuestions, loadQuestionMode, setQuestionActive, deleteQuestion, placeLines, importFinished,
 } from '../utils/adminQuestions'
 
 const PLACE = '11111111-1111-4111-8111-111111111111'
@@ -186,11 +186,21 @@ describe('the opening rule', () => {
   })
 
   test('an active story and at least two active questions', () => {
-    expect(openState(place(1))).toEqual({ open: false, active: 1, missing: ['1 more switched-on question'] })
+    expect(openState(place(1))).toEqual({ open: false, active: 1, toAdd: [], toSwitchOn: ['1 question'] })
     expect(openState(place(2)).open).toBe(true)
     expect(openState(place(3)).open).toBe(true)
-    expect(openState(place(0, null)).missing).toEqual(['a story', '2 more switched-on questions'])
-    expect(openState(place(3, false)).missing).toEqual(['the story switched on'])
+    expect(openState(place(0, null))).toMatchObject({ toAdd: ['a story'], toSwitchOn: ['2 questions'] })
+    expect(openState(place(3, false))).toMatchObject({ toAdd: [], toSwitchOn: ['the story'] })
+  })
+
+  test('what has to be added is named apart from what only has to be switched on', () => {
+    const stored = (...on) => ({ story: { is_active: false }, questions: on.map((is_active, i) => ({ id: `q${i}`, is_active })) })
+    expect(openState(stored())).toMatchObject({ open: false, toAdd: ['2 questions'], toSwitchOn: ['the story'] })
+    expect(openState(stored(false))).toMatchObject({ toAdd: ['1 more question'], toSwitchOn: ['the story', '1 question'] })
+    expect(openState(stored(true))).toMatchObject({ toAdd: ['1 more question'], toSwitchOn: ['the story'] })
+    expect(openState(stored(false, false))).toMatchObject({ toAdd: [], toSwitchOn: ['the story', '2 questions'] })
+    expect(openLines(stored(false), 'off').detail).toBe('Still to add: 1 more question. Still to switch on: the story and 1 question.')
+    expect(openLines({ story: null, questions: [] }, 'off').detail).toBe('Still to add: a story and 2 questions.')
   })
 
   test('what closes an open place', () => {
@@ -361,5 +371,110 @@ describe('import', () => {
     const out = await runImport(server.client, items)
     expect(out).toMatchObject({ confirmed: false, stopped: null, stories: { expected: 1, found: null } })
     expect(resultLine(out.results[0], false)).toMatch(/not read back/)
+  })
+})
+
+describe('places that cannot open yet', () => {
+  const onePlace = questions => text(block([{ place_id: PLACE, place_name: 'Invented Tower', story: story('9.S'), questions }]))
+  const row = (ref, is_active) => ({ id: `id-${ref}`, place_id: PLACE, source_note: `${ref} · invented source`, is_active })
+  const line = async (server, pasted) => (await prepareImport(server.client, pasted, NOW)).places.map(p => p.line)
+
+  test.each([
+    ['a story and no question', [], '0 questions stored after this import. Will not open yet. Missing: 2 questions.', '0 questions stored. Will not open yet. Missing: 2 questions.'],
+    ['a single question', [question('9.1')], '1 question stored after this import. Will not open yet. Missing: 1 more question.', '1 question stored. Will not open yet. Missing: 1 more question.'],
+  ])('%s is accepted, previewed and saved', async (_, questions, before, after) => {
+    const server = fakeServer()
+    const pasted = onePlace(questions)
+    expect(checkBlock(pasted, NOW).problems).toEqual([])
+    const preview = await prepareImport(server.client, pasted, NOW)
+    expect(preview.places).toEqual([{ placeId: PLACE, name: 'Invented Tower', line: before }])
+    const out = await runImport(server.client, preview.items)
+    expect(server.writes()).toHaveLength(1 + questions.length)
+    expect(out.places.map(p => p.line)).toEqual([after])
+    expect(importFinished(out)).toBe(true)
+  })
+
+  test('a stored question counts once, with the new one beside it', async () => {
+    const server = fakeServer()
+    await runImport(server.client, (await prepareImport(server.client, onePlace([question('9.1')]), NOW)).items)
+    expect(await line(server, onePlace([question('9.1'), question('9.2')])))
+      .toEqual(['2 questions stored after this import. It can open once its story and at least 2 questions are switched on.'])
+    expect(await line(server, onePlace([question('9.2')])))
+      .toEqual(['2 questions stored after this import. It can open once its story and at least 2 questions are switched on.'])
+  })
+
+  test('would already open only when the stored switched-on rows meet the rule', () => {
+    const items = [{ placeId: PLACE, placeName: 'Invented Tower', type: 'story', outcome: 'same' }]
+    const stories = [{ place_id: PLACE, is_active: true }]
+    const [open] = placeLines(items, { stories, questions: [row('9.1', true), row('9.2', true)] }, true)
+    expect(open.line).toBe('2 questions stored after this import. It would already open with what is switched on.')
+    const [off] = placeLines(items, { stories, questions: [row('9.1', true), row('9.2', false)] })
+    expect(off.line).toBe('2 questions stored. It can open once its story and at least 2 questions are switched on.')
+    const [twice] = placeLines(items, { stories, questions: [row('9.1', false), { ...row('9.1', false), id: 'copy' }] })
+    expect(twice.line).toBe('1 question stored. Will not open yet. Missing: 1 more question.')
+    const [bare] = placeLines(items, { stories: [], questions: [] })
+    expect(bare.line).toBe('0 questions stored. Will not open yet. Missing: a story and 2 questions.')
+  })
+
+  test('no place line without a read-back', async () => {
+    const server = fakeServer()
+    const { items } = await prepareImport(server.client, onePlace([]), NOW)
+    server.hook = (fn, args) => (fn === 'admin_list_checkin_questions' && !args.p_place_id ? offline : null)
+    expect((await runImport(server.client, items)).places).toBeNull()
+  })
+})
+
+test('only switched-on and twice-stored leftovers count as finished', () => {
+  const done = (...results) => importFinished({ confirmed: true, results: results.map(r => ({ result: r, found: r === 'saved' || r === 'same' })) })
+  expect(done('saved', 'same', 'live', 'twice')).toBe(true)
+  for (const left of ['unknown', 'refused', 'changed', 'notTried']) expect(done('saved', left)).toBe(false)
+  expect(importFinished({ confirmed: true, results: [{ result: 'saved', found: false }] })).toBe(false)
+  expect(importFinished({ confirmed: false, results: [{ result: 'live' }] })).toBe(false)
+})
+
+test('the right answer first on every question is accepted, with nothing said about it', async () => {
+  const places = [{ place_id: PLACE, place_name: 'Invented Tower', story: story('9.S'), questions: ['9.1', '9.2', '9.3'].map(ref => question(ref)) }]
+  expect(places[0].questions.every(q => q.correct_index === 0)).toBe(true)
+  const server = fakeServer()
+  const preview = await prepareImport(server.client, text(block(places)), NOW)
+  expect(preview.ok).toBe(true)
+  const out = await runImport(server.client, preview.items)
+  expect(out.questions).toEqual({ expected: 3, found: 3 })
+  const said = [...preview.items.map(previewLine), ...preview.places.map(p => p.line), ...out.results.map(r => resultLine(r, true))]
+  expect(said.join(' ')).not.toMatch(/right answer/i)
+})
+
+// The size of the real block (10 places, 10 stories, 17 questions in nine languages), filled with invented text.
+describe('a large block', () => {
+  const LETTERS = { Arabic: 'ا', Persian: 'پ', Russian: 'ж', Greek: 'λ' }
+  const filled = (tag, length) => Object.fromEntries(LANGS.map(l => [l, `${tag} ${l} `.padEnd(length, `${LETTERS[l] ?? 'x'}${LETTERS[l] ?? 'x'}${LETTERS[l] ?? 'x'} `)]))
+  const note = ref => `${ref} · invented source `.padEnd(300, 'x')
+  const many = [0, 1, 1, 1, 2, 2, 2, 2, 3, 3]
+  const id = i => `${String(i + 1).padStart(8, '0')}-1111-4111-8111-111111111111`
+  const places = many.map((n, i) => ({
+    place_id: id(i), place_name: `Invented Place ${i + 1}`,
+    story: story(`${i + 1}.S`, { story_i18n: filled('invented story', 1000), source_note: note(`${i + 1}.S`) }),
+    questions: Array.from({ length: n }, (_, q) => question(`${i + 1}.${q + 1}`, {
+      question_i18n: filled('invented question', 180), options_i18n: ['a', 'b', 'c'].map(o => filled(o, 50)), source_note: note(`${i + 1}.${q + 1}`),
+    })),
+  }))
+
+  test('it is checked, saved in 27 writes, and a second paste writes nothing', async () => {
+    const server = fakeServer({ names: places.map(p => [p.place_id, p.place_name]) })
+    const pasted = JSON.stringify(block(places), null, 2)
+    expect(pasted.length).toBeGreaterThan(150000)
+    expect(checkBlock(pasted, NOW).problems).toEqual([])
+    const first = await prepareImport(server.client, pasted, NOW)
+    expect(first.places).toHaveLength(10)
+    expect(first.places.filter(p => /Will not open yet/.test(p.line))).toHaveLength(4)
+    const out = await runImport(server.client, first.items)
+    expect(server.writes()).toHaveLength(27)
+    expect(out).toMatchObject({ confirmed: true, stopped: null, stories: { expected: 10, found: 10 }, questions: { expected: 17, found: 17 } })
+
+    server.calls = []
+    const second = await prepareImport(server.client, pasted, NOW)
+    expect(second.items.every(i => i.outcome === 'same')).toBe(true)
+    await runImport(server.client, second.items)
+    expect(server.writes()).toEqual([])
   })
 })

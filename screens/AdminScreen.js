@@ -5779,6 +5779,9 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const reportsBackRef = useRef(null)
   const usersBackRef = useRef(null)
   const questionsBackRef = useRef(null)
+  // Set only while History questions is on screen: its unsaved text is asked about before a tap on either bar leaves it.
+  const questionsLeaveRef = useRef(null)
+  const leaveThen = go => { if (!questionsLeaveRef.current?.(go)) go() }
   // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
   const [kb, setKb] = useState(false)
   const barFootprint = useAdminTabBarFootprint()
@@ -5794,8 +5797,10 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const goShell = k => { setShell(k); setStatsOpen(false) }
   const tabBarPress = k => {
     if (k === shell) { if (search || searchOpen || fromSearch) { setSearch(null); setSearchOpen(false); setFromSearch(false) } goShell(k); return }
-    if (search || searchOpen || fromSearch) clearSearch()
-    goShell(k)
+    leaveThen(() => {
+      if (search || searchOpen || fromSearch) clearSearch()
+      goShell(k)
+    })
   }
   const backToSearch = () => { setFromSearch(false); setEntry(null); setShell('home'); setSearchOpen(true) }
   const openFromSearch = (k, what) => { setEntry({ ...what, at: Date.now() }); setFromSearch(true); setSearchOpen(false); setStatsOpen(false); setShell(k) }
@@ -5919,7 +5924,11 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         <ToolTabs
           tools={TABS}
           active={tab}
-          onSelect={k => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }}
+          onSelect={k => {
+            const go = () => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }
+            if (k === tab) go()
+            else leaveThen(go)
+          }}
           style={s.tabBar}
           contentContainerStyle={s.tabBarContent}
           renderTool={(k, handlers) => (
@@ -5960,7 +5969,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'RestaurantHours' && <RestaurantHoursTab lang={adminLang} onBusyChange={setPinBusy} />}
           {tab === 'Orders' && <OrdersTab key={ordersOpen?.at ?? 'tab'} lang={adminLang} initialView={ordersOpen?.view} busy={pinBusy} onBusyChange={setPinBusy} />}
           {tab === 'WeeklyDraw'    && <WeeklyDraw />}
-          {tab === 'HistoryQuestions' && <HistoryQuestions backRef={questionsBackRef} onBusyChange={setPinBusy} />}
+          {tab === 'HistoryQuestions' && <HistoryQuestions backRef={questionsBackRef} leaveRef={questionsLeaveRef} onBusyChange={setPinBusy} />}
           {tab === 'DataJobs'      && <DataJobsTab lang={adminLang} />}
           {tab === 'Moderation'    && <ModerationTab />}
         </View>
