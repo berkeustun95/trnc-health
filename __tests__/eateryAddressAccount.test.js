@@ -1,7 +1,7 @@
 // The delivery address book, one per account. Real storage half, real App.js listener, real screen effect.
 const fs = require('fs')
 const path = require('path')
-const { useEffect, useState } = require('react')
+const { useEffect, useLayoutEffect, useState } = require('react')
 const { renderHook, act } = require('@testing-library/react-native')
 const { EMPTY_DELIVERY_ADDRESS, deliveryFromEntry } = require('../constants/eatery')
 
@@ -144,14 +144,16 @@ test('a guest that stays keeps its book across launches', async () => {
   expect((await next.loadBook('g1')).items.map(i => i.street)).toEqual(['Guest street'])
 })
 
-test('a guest\'s edit of an old entry goes with it; a deleted one stays deleted', async () => {
+test('a guest\'s edit of an old entry goes with it: the account gets the original; a deleted one stays deleted', async () => {
   mockStore.set(V1, v1('Old', 'Doomed'))
   await emit('INITIAL_SESSION', 'g1')
   await A.updateAddress('g1', 'Old', { street: 'Edited' })
   await A.deleteAddress('g1', 'Doomed')
+  expect(await streets('g1')).toEqual(['Edited'])
   await emit('SIGNED_OUT')
+  expect(mockStore.get(BOOKS)).not.toContain('Edited')
   await emit('SIGNED_IN', 'a')
-  expect(await streets('a')).toEqual(['Edited'])
+  expect(await streets('a')).toEqual(['Old'])
 })
 
 test('old keys that cannot be removed are claimed once, and removed later', async () => {
@@ -275,6 +277,13 @@ test('one failing part of a deletion does not stop the others, and it never thro
   expect([...mockStore.keys()]).toEqual([])
 })
 
+test.each([['read', 'getItem'], ['write', 'setItem']])('one failed %s of the document does not keep a deleted account\'s book', async (_label, method) => {
+  mockStore.set(BOOKS, JSON.stringify({ v: 2, books: { a: JSON.parse(v1('A street')), b: JSON.parse(v1('B street')) }, guest: null, kept: null, stale: false }))
+  mockStorage[method].mockImplementationOnce(async () => { throw new Error('once') })
+  await A.clearBook('a')
+  expect(Object.keys(doc().books)).toEqual(['b'])
+})
+
 test('two adds at once both survive', async () => {
   await as('a')
   await Promise.all([A.addAddress('a', entry('One')), A.addAddress('a', entry('Two'))])
@@ -308,23 +317,29 @@ test('a write in flight when the person changes lands in its own book; one still
 
 // ─── the partner screen's own effect ───
 const screen = read('screens/EateryPartnerScreen.js')
-test('a change of person empties the address and shuts the editor; a late load is ignored', async () => {
-  const from = screen.indexOf('  const userId = session?.user?.id\n  useEffect(() => {')
+const screenEffect = () => {
+  const from = screen.indexOf('  const userId = session?.user?.id\n  use')   // either hook: the frame test below tells them apart
   const endMark = '}, [userId])'
   const to = screen.indexOf(endMark, from)
   expect(from).toBeGreaterThan(-1)
   expect(to).toBeGreaterThan(from)
   const effect = screen.slice(from, to + endMark.length)
-  expect(effect.match(/useEffect\(/g)).toHaveLength(1)
+  expect(effect.match(/Effect\(/g)).toHaveLength(1)
+  return effect
+}
+const usePartnerAddress = (effect, id, loadBook) => {
+  const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
+  const [editor, setEditor] = useState({ shown: false, open: false, seed: null, step: 1, picker: false, key: 0 })
+  const env = { useEffect, useLayoutEffect, setDelivery, setEditor, loadBook, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, session: { user: { id } } }
+  new Function(...Object.keys(env), effect)(...Object.values(env))
+  return { delivery, setDelivery, editor, setEditor }
+}
+
+test('a change of person empties the address and shuts the editor; a late load is ignored', async () => {
+  const effect = screenEffect()
   const loads = {}
   const loadBook = id => new Promise(done => { loads[id] = street => done({ lastUsedId: street, items: [{ ...entry(street), id: street }] }) })
-  const h = await renderHook(({ id }) => {
-    const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
-    const [editor, setEditor] = useState({ shown: false, open: false, seed: null, step: 1, picker: false, key: 0 })
-    const env = { useEffect, setDelivery, setEditor, loadBook, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, session: { user: { id } } }
-    new Function(...Object.keys(env), effect)(...Object.values(env))
-    return { delivery, setDelivery, editor, setEditor }
-  }, { initialProps: { id: 'a' } })
+  const h = await renderHook(({ id }) => usePartnerAddress(effect, id, loadBook), { initialProps: { id: 'a' } })
   await act(async () => { loads.a('A street') })
   expect(h.result.current.delivery.street).toBe('A street')
   await act(async () => {
@@ -338,6 +353,87 @@ test('a change of person empties the address and shuts the editor; a late load i
   await h.rerender({ id: 'c' })
   await act(async () => { lateForB('B street') })
   expect(h.result.current.delivery.street).toBe('')
+})
+
+// Outside act, React schedules as it does on the phone. A paint can only fall where it yields, and a microtask runs there.
+test('the next person\'s first frame is not left on screen: the address is emptied before React yields', async () => {
+  const effect = screenEffect()
+  const loadBook = async id => (id === 'a' ? { lastUsedId: 'x', items: [{ ...entry('A street'), id: 'x' }] } : { lastUsedId: null, items: [] })
+  const log = []
+  let setId
+  await renderHook(() => {
+    const [id, set] = useState('a')
+    setId = set
+    const { delivery } = usePartnerAddress(effect, id, loadBook)
+    useLayoutEffect(() => {
+      if (id !== 'b') return
+      log.push(delivery.street || 'empty')
+      if (delivery.street) queueMicrotask(() => log.push('yield'))
+    })
+  })
+  await act(async () => {})
+  const was = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  try {
+    setId('b')
+    await settle()
+  } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = was }
+  expect(log.slice(0, 3)).toEqual(['A street', 'empty', 'yield'])
+})
+
+// ─── a storage answer that lands after the card or the editor is gone ───
+const cut = (file, name) => {
+  const parts = read(file).split(`\n  const ${name} = async () => {\n`)
+  expect(parts).toHaveLength(2)
+  const end = parts[1].indexOf('\n  }\n')
+  expect(end).toBeGreaterThan(0)
+  return `const ${name} = async () => {\n${parts[1].slice(0, end)}\n}`
+}
+// Runs the handler as written; the component goes (or stays) while its storage call is pending.
+const late = async (file, name, env, call, answer, stays) => {
+  const alive = { current: true }
+  let release
+  const storage = jest.fn(() => new Promise(done => { release = () => done(answer) }))
+  const scope = { ...env, alive, [call]: storage }
+  const handler = new Function(...Object.keys(scope), `${cut(file, name)}\nreturn ${name}`)(...Object.values(scope))
+  const running = handler()
+  expect(storage).toHaveBeenCalledTimes(1)
+  alive.current = stays
+  release()
+  await running
+}
+const saved = { ...entry('Saved'), id: 's' }
+const book = { lastUsedId: 's', items: [saved] }
+const WHEN = [['gone', false], ['still there', true]]
+
+test.each(WHEN)('the address list that loads late opens no sheet (card %s)', async (_label, stays) => {
+  const setSheet = jest.fn()
+  await late('components/EateryOrder.js', 'openSheet', { userId: 'a', setSheet }, 'loadBook', book, stays)
+  expect(setSheet.mock.calls).toEqual(stays ? [[{ open: true, book }]] : [])
+})
+
+test.each(WHEN)('choosing delivery: a late book fills nothing and opens no editor (card %s)', async (_label, stays) => {
+  for (const [answer, filled, opened] of [[book, [[deliveryFromEntry(saved)]], []], [A.emptyBook(), [], [[null]]]]) {
+    const onDelivery = jest.fn(), onAddress = jest.fn()
+    await late('components/EateryOrder.js', 'pickHome', { userId: 'a', delivery: {}, isHome: false, onDelivery, onAddress, deliveryFromEntry }, 'loadBook', answer, stays)
+    expect(onDelivery.mock.calls).toEqual([[{ mode: 'delivery' }], ...(stays ? filled : [])])
+    expect(onAddress.mock.calls).toEqual(stays ? opened : [])
+  }
+})
+
+test.each(WHEN)('a save that answers late is not reported (editor %s)', async (_label, stays) => {
+  const onSaved = jest.fn()
+  const env = { saving: false, draft: { ...entry('Saved'), phone: '' }, normalizePhone: () => ({ ok: true, value: null }), phoneTried: false, missing: [],
+    Keyboard: { dismiss() {} }, setSaving() {}, setSaveErr() {}, editing: false, userId: 'a', seed: null, setLastUsed: async () => {}, onSaved }
+  await late('components/AddressEditor.js', 'save', env, 'addAddress', { ok: true, item: saved }, stays)
+  expect(onSaved.mock.calls).toEqual(stays ? [[saved]] : [])
+})
+
+test.each(WHEN)('a delete that answers late is not reported (editor %s)', async (_label, stays) => {
+  const onDeleted = jest.fn()
+  const env = { deleting: false, setDeleting() {}, userId: 'a', seed: { addressId: 'x' }, setConfirmDel() {}, onDeleted }
+  await late('components/AddressEditor.js', 'remove', env, 'deleteAddress', { ok: true, book }, stays)
+  expect(onDeleted.mock.calls).toEqual(stays ? [[saved]] : [])
 })
 
 test('every caller names the account, and what is open for one person dies with them', () => {

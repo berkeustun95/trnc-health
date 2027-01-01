@@ -111,14 +111,15 @@ export function bookFromOld(raw) {
   } catch { return emptyBook() }
 }
 
-// ─── One book per account: { v: 2, books: { userId: book }, guest: { id, oldIds } | null, kept: book | null, stale } ───
-// guest: the guest whose book is in books now; oldIds = its entries that came from the phone's ownerless book. kept: the ownerless
+// ─── One book per account: { v: 2, books: { userId: book }, guest: { id, old } | null, kept: book | null, stale } ───
+// guest: the guest whose book is in books now; old = the entries it took from the phone's ownerless book, as they were then. kept: the ownerless
 // book after its guest left, shown to nobody until a real account takes it. stale: the old keys are taken and only await removal.
 // user: { id, guest }.
 
-// Berke to confirm. Who may take the ownerless book on the first session after the update / which of a guest's entries outlive the guest.
+// Berke to confirm. Who may take the ownerless book on the first session after the update / what of each of a guest's entries waits for the account.
 export const takesOldBook = user => true                                    // `!user.guest`: guests don't; it waits in the old keys for the first real account
-export const outlivesGuest = (entry, oldIds) => oldIds.includes(entry.id)   // `true`: every address the guest had carries into the account
+// original: the entry as it was in the ownerless book, undefined for one the guest added. null = it goes with the guest.
+export const leftByGuest = (entry, original) => original ?? null           // `=> entry`: everything the guest had carries into the account, edits included
 
 const emptyDoc = (stale = false) => ({ v: 2, books: {}, guest: null, kept: null, stale })
 const isObject = o => !!o && typeof o === 'object' && !Array.isArray(o)
@@ -140,12 +141,12 @@ export function readDoc(raw) {
   try {
     const o = JSON.parse(raw)
     const g = o.guest
-    const guestOk = g === null || (isObject(g) && typeof g.id === 'string' && Array.isArray(g.oldIds))
+    const guestOk = g === null || (isObject(g) && typeof g.id === 'string' && Array.isArray(g.old))
     if (o.v !== 2 || !isObject(o.books) || typeof o.stale !== 'boolean' || !guestOk || !(o.kept === null || isObject(o.kept))) return emptyDoc(true)
     return {
       v: 2,
       books: Object.fromEntries(Object.entries(o.books).map(([id, b]) => [id, normalizeBook(b, Infinity)])),
-      guest: g && { id: g.id, oldIds: g.oldIds.filter(i => typeof i === 'string') },
+      guest: g && { id: g.id, old: g.old.map(normalizeEntry).filter(Boolean) },
       kept: o.kept && normalizeBook(o.kept, Infinity),
       stale: o.stale,
     }
@@ -154,9 +155,9 @@ export function readDoc(raw) {
 
 export function endGuest(doc) {
   if (!doc.guest) return doc
-  const { id, oldIds } = doc.guest
+  const { id, old } = doc.guest
   const book = bookOf(doc, id)
-  const items = book.items.filter(e => outlivesGuest(e, oldIds))
+  const items = book.items.map(e => leftByGuest(e, old.find(o => o.id === e.id))).filter(Boolean)
   const left = { v: 1, lastUsedId: fixLastUsed(items, book.lastUsedId), items }
   return { ...doc, books: without(doc.books, id), guest: null, kept: items.length === 0 ? doc.kept : doc.kept ? mergeBooks(doc.kept, left) : left }
 }
@@ -169,11 +170,11 @@ export function enterUser(doc, user, oldBook = null) {
   let book = bookOf(d, user.id)
   if (takesKept) book = mergeBooks(book, d.kept)
   if (claim) book = mergeBooks(book, oldBook)
-  const oldIds = [...new Set([...(d.guest?.oldIds ?? []), ...(claim ? oldBook.items.map(i => i.id) : [])])]
+  const old = [...(d.guest?.old ?? []), ...(claim ? oldBook.items : [])].filter((e, i, all) => all.findIndex(o => o.id === e.id) === i)   // the first original wins
   return {
     ...d,
     books: (takesKept || claim) && book.items.length > 0 ? withBook(d.books, user.id, book) : d.books,
-    guest: user.guest ? { id: user.id, oldIds } : null,
+    guest: user.guest ? { id: user.id, old } : null,
     kept: takesKept ? null : d.kept,
     stale: d.stale || claim,
   }
@@ -236,13 +237,17 @@ export async function changeBook(storage, user, fn) {
 }
 
 // Account deletion: this account's book, the ownerless ones, and this account's pick-up phone. Each part on its own; never throws.
+// The book gets three tries: a deleted id never signs in again, so nothing would come back for it.
 export async function clearAccount(storage, userId) {
   let doc = null
-  try {
-    const stored = await readStored(storage)
-    doc = { ...stored, books: without(stored.books, userId), guest: stored.guest?.id === userId ? null : stored.guest, kept: null, stale: true }
-    await writeDoc(storage, doc)
-  } catch { /* the old keys and the phone still go */ }
+  for (let tries = 0; tries < 3 && !doc; tries++) {
+    try {
+      const stored = await readStored(storage)
+      const next = { ...stored, books: without(stored.books, userId), guest: stored.guest?.id === userId ? null : stored.guest, kept: null, stale: true }
+      await writeDoc(storage, next)
+      doc = next
+    } catch { /* tried again; the old keys and the phone go either way */ }
+  }
   if (doc) await settleStale(storage, doc)
   else await removeOldKeys(storage)
   try {

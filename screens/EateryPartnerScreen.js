@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
+import { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, memo } from 'react'
 import { StatusBar } from 'expo-status-bar'
 import { View, Text, ScrollView, Animated, Linking, Modal, Pressable, AppState, StyleSheet, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -303,7 +303,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const openEditor = (seed, step) => setEditor(e => ({ shown: true, open: true, seed, step: step || editorStartStep(seed), picker: false, key: e.key + 1 }))
   const closeEditor = () => setEditor(e => ({ ...e, open: false }))
   const userId = session?.user?.id
-  useEffect(() => {
+  useLayoutEffect(() => {   // before paint: the last person's address is never shown for a frame
     let live = true
     // Another person on this phone: nothing of the last one's address stays on screen or in the editor.
     setDelivery(d => ({ mode: d.mode, ...EMPTY_DELIVERY_ADDRESS }))

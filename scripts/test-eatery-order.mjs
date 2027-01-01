@@ -472,14 +472,19 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('migrated entry is incomplete until it is named (kind other)', addressComplete((await AB.loadBookFor(fake({ [AB.OLD_KEY]: OLD }), U)).items[0]), false)
 
   // one book per account
-  eq('the two rules: any first session takes the ownerless book; only its entries outlive a guest',
-    [AB.takesOldBook(G), AB.takesOldBook(U), AB.outlivesGuest({ id: 'a' }, ['a']), AB.outlivesGuest({ id: 'b' }, ['a'])], [true, true, true, false])
+  eq('the two rules: any first session takes the ownerless book; of a guest only the originals wait',
+    [AB.takesOldBook(G), AB.takesOldBook(U), AB.leftByGuest({ id: 'a', street: 'edited' }, { id: 'a' }), AB.leftByGuest({ id: 'b' }, undefined)], [true, true, { id: 'a' }, null])
   const one = id => AB.bookAdd(AB.emptyBook(), E, 1, id).book
   const many = n => { let x = AB.emptyBook(); for (let i = 0; i < n; i++) x = AB.bookAdd(x, E, 1, 'm' + i).book; return x }
   const merged = AB.mergeBooks(many(10), AB.mergeBooks(one('m0'), one('z')))
   eq('merge: nothing lost past the limit, ids once, mine keeps last used', [merged.items.length, merged.lastUsedId, AB.bookAdd(merged, E).reason], [11, 'm9', 'full'])
   eq('a stored book past the limit is read whole', AB.readDoc(JSON.stringify({ v: 2, books: { u1: merged }, guest: null, kept: null, stale: false })).books.u1.items.length, 11)
   eq('a malformed document reads as empty and already claimed', ['{x', 'null', '[]', '{"v":1}', '{"v":2,"books":[],"guest":null,"kept":null,"stale":false}'].map(r => [AB.readDoc(r).stale, Object.keys(AB.readDoc(r).books).length]), Array(5).fill([true, 0]))
+  const guestDoc = old => AB.readDoc(JSON.stringify({ v: 2, books: {}, guest: { id: G.id, old }, kept: null, stale: false }))
+  eq('stored originals: bad ones are dropped; anything but a list is a malformed document',
+    [guestDoc([null, 7, {}, { id: 'x' }, one('ok').items[0]]).guest.old.map(e => e.id), guestDoc({}).stale, guestDoc(undefined).stale], [['ok'], true, true])
+  const again = AB.enterUser(AB.enterUser(AB.readDoc(null), G, one('old')), G, { ...one('old'), items: [{ ...one('old').items[0], street: 'Later' }] })
+  eq('an old entry claimed twice keeps its first original', again.guest.old.map(e => [e.id, e.street]), [['old', one('old').items[0].street]])
   const before = AB.enterUser(AB.readDoc(null), G, one('old'))
   const snapshot = JSON.stringify(before)
   const after = AB.enterUser(before, U)
