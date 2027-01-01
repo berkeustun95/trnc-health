@@ -92,6 +92,13 @@ const label = async (C, answers) => {
   return row(tree)?.props.accessibilityLabel
 }
 
+test('`always`: a heading, nothing to tap, the rows always there', async () => {
+  const tree = await mount(<ProfileSection drop={drop} always title="Çekiliş"><Text>inside</Text></ProfileSection>)
+  expect(row(tree)).toBeUndefined()
+  expect(tree.root.findAll(n => n.type === Text && n.props.children === 'inside')).toHaveLength(1)
+  expect(tree.root.findAll(n => n.type === Text && n.props.accessibilityRole === 'header').map(n => n.props.children)).toEqual(['Çekiliş'])
+})
+
 test('a read that worked gives the summary', async () => {
   expect(await label(OwnRouteBadges, { walking_routes: ROUTES })).toBe(`${t('badgesTitle', lang)}, 0 / 2 rozet`)
   expect(await label(MuseumPassport, { places: SITES })).toBe(`${t('passportTitle', lang)}, 0 / 2 damga`)

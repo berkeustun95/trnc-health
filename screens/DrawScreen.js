@@ -1,6 +1,6 @@
 // The weekly draw: loads what the server says about this account and shows one view of it
 // (components/checkins/draw/views.js). Reached only behind CHECKIN_DRAW. Draft until the lawyer has read it.
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { View, ScrollView, StyleSheet, AppState, Linking, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../lib/supabase'
@@ -8,14 +8,15 @@ import { space } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { DRAW_RULES_VERSION } from '../constants/checkinDraw'
 import {
-  loadDrawStatus, loadDrawRules, loadCheckinParts, joinDraw, loadMyPrizes, loadGuardianLinks, prizeToAnnounce,
+  loadDrawStatus, loadDrawRules, loadCheckinParts, joinDraw, loadMyPrizes, loadGuardianLinks, prizeToAnnounce, guardianAge,
 } from '../utils/checkinDraw'
 import { PageCanvas, ScreenHeader, ErrorState, EmptyState, InfoBanner } from '../components/ui'
 import { CardSkeleton } from '../components/ui/Skeleton'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { DRAW_VIEWS, viewFor } from '../components/checkins/draw/views'
-import { headingScale } from '../components/checkins/draw/common'
+import { headingScale, Body } from '../components/checkins/draw/common'
 import OffLinks from '../components/checkins/draw/OffLinks'
+import PrizeView from '../components/checkins/draw/PrizeView'
 
 const EMAIL = 'getadaapp@gmail.com'
 // MISSING is the server's answer that there is no such thing; every other refusal or failure is no answer.
@@ -35,7 +36,7 @@ const JOIN_ERRORS = {
   NETWORK: 'drawErrNetwork',
 }
 
-export default function DrawScreen({ session, lang, initialView = 'main', from, ended = false, onBack, backRef,
+export default function DrawScreen({ session, lang, birthDate, initialView = 'main', from, ended = false, onBack, backRef,
   onCreateAccount, onAddBirthDate, onOpenMap, onOpenPrivacy }) {
   const insets = useSafeAreaInsets()
   const { height, fontScale } = useWindowDimensions()
@@ -56,8 +57,17 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const off = !!mine && (mine.status.code === 'MISSING' || mine.parts.code === 'MISSING'
     || (mine.parts.ok && !mine.parts.parts.draw)
     || (mine.rules.ok && !mine.rules.rules))
-  // Switched off there is one screen, whichever view was asked for: one title, one way back.
-  const view = off || (anonymous && ACCOUNT_VIEWS.includes(top)) ? 'main' : top
+  // Switched off, a prize that is still open stays visible, and a child who won may still add a guardian.
+  const openPrizes = useMemo(() => (off ? mine.prizes.filter(p => p.state === 'active') : []), [off, mine?.prizes])
+  const childOpen = openPrizes.some(p => p.role === 'child')
+  // An adult may type a child's code while it is off; the server takes only one from a child with an open prize.
+  const age = guardianAge(birthDate)
+  const codeOpen = off && !anonymous && age !== 'under' && mine.parts.ok && (top === 'teen' || (top === 'rules' && stack.includes('teen')))
+  // Otherwise there is one screen while off, whichever view was asked for: one title, one way back.
+  const view = off ? (codeOpen || (childOpen && top === 'guardian') ? top : 'main')
+    : anonymous && ACCOUNT_VIEWS.includes(top) ? 'main' : top
+  // Off, the main view has nothing for someone who came to type a code, so back leaves.
+  const leaves = view === 'main' || (off && view === 'teen')
   const request = useRef(0)
   const joinLock = useRef(false)
   const uidRef = useRef(uid)
@@ -65,6 +75,8 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
 
   // Only the newest request lands, and only for the account that is still signed in.
   const load = useCallback(async () => {
+    // A late caller from the account before must not outdate this account's read.
+    if (uidRef.current !== uid) return
     const id = ++request.current
     const [status, parts, rules, prizes, links] = await Promise.all([
       loadDrawStatus(supabase, lang), loadCheckinParts(supabase), loadDrawRules(supabase),
@@ -94,9 +106,9 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
 
   useEffect(() => {
     if (!backRef) return
-    backRef.current = () => { if (view !== 'main') { back(); return true } return false }
+    backRef.current = () => { if (!leaves) { back(); return true } return false }
     return () => { backRef.current = null }
-  }, [backRef, view])
+  }, [backRef, leaves])
 
   const myJoin = join && join.uid === uid ? join : null
   const status = mine?.status.ok ? mine.status.status : null
@@ -113,11 +125,12 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
 
   // Every draw push lands here, so what it was about is found and opened.
   useEffect(() => {
-    if (!mine || off || sent.current) return
+    if (!mine || (off && !childOpen) || sent.current) return
     sent.current = true
     if (view !== 'main' || ended) return
     const prize = prizeToAnnounce(mine.prizes)
-    if (prize && !prize.seen) open('prize')
+    // Switched off, the prize is already on the main view.
+    if (!off && prize && !prize.seen) open('prize')
     else if (mine.links.some(l => l.kind === 'waiting')) open('guardian')
   }, [mine, off])
 
@@ -144,14 +157,23 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
       .catch(() => setMailFailed(true))
   }
 
-  const goBack = () => { if (view !== 'main') back(); else onBack?.() }
+  const goBack = () => { if (!leaves) back(); else onBack?.() }
 
   function body() {
-    if (off) {
-      if (hasOffLinks) return <OffLinks key={uid} lang={lang} links={offLinks} reload={load} />
+    if (off && view === 'main') {
+      const paused = openPrizes.length > 0
       // Unread is not the same as none.
-      if (mine.linksFailed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
-      return <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
+      const linked = hasOffLinks ? <OffLinks key={`links-${uid}`} lang={lang} links={offLinks} prizes={mine.prizes} paused={paused} reload={load} />
+        : mine.linksFailed ? <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
+        : null
+      if (!paused) return linked ?? <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
+      return (
+        <>
+          <Body text={t('drawPausedPrize', lang)} strong center />
+          <PrizeView key={uid} {...viewProps} paused prizes={openPrizes} />
+          {linked}
+        </>
+      )
     }
     if (view === 'main') {
       if (!mine) return <><CardSkeleton height={96} /><CardSkeleton height={180} /></>
@@ -171,6 +193,8 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     links: mine?.links ?? [],
     linksRead: !!mine?.linksRead,
     prizes: mine?.prizes ?? [],
+    off,
+    age,
     draft: draft.uid === uid ? draft.code : '',
     onDraft: code => setDraft(d => ({ uid, code, agreed: d.uid === uid && d.code === code && d.agreed })),
     agreed: draft.uid === uid && draft.agreed,
@@ -201,7 +225,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   return (
     <PageCanvas>
       <SafeAreaView style={s.safe} edges={['top']}>
-        <ScreenHeader adaHeading titleMaxScale={headingScale(lang)} onBack={goBack} title={t(TITLES[view] ?? 'drawTitle', lang)} lang={lang} />
+        <ScreenHeader adaHeading titleMaxScale={headingScale(lang)} onBack={goBack} title={t(view === 'teen' && age === 'under' ? 'drawMyLinks' : TITLES[view] ?? 'drawTitle', lang)} lang={lang} />
         <KeyboardAwareForm>
           <ScrollView key={view} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: pinned ? space[16] : insets.bottom + space[32] }]}>
             {ended && view === 'main' && <InfoBanner message={t('drawEnded', lang)} />}

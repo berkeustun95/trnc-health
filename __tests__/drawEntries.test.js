@@ -3,7 +3,7 @@
 import fs from 'fs'
 import path from 'path'
 import React from 'react'
-import { AppState, View } from 'react-native'
+import { AccessibilityInfo, AppState, View } from 'react-native'
 import { render, screen, fireEvent, act } from '@testing-library/react-native'
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
@@ -18,6 +18,8 @@ import { supabase } from '../lib/supabase'
 import { t } from '../constants/i18n'
 
 const EN = 'English'
+const ADULT = '1990-05-01'
+const MINOR = `${new Date().getFullYear() - 15}-01-01`
 const me = { user: { id: 'u1' } }
 const guest = { user: { id: 'g1', is_anonymous: true } }
 const text = key => t(key, EN)
@@ -117,9 +119,9 @@ describe('Home winner card', () => {
 })
 
 describe('Profil rows', () => {
-  async function rows(session = me) {
+  async function rows(session = me, birthDate = ADULT) {
     const onOpen = jest.fn()
-    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} onOpen={onOpen} /></View>)
+    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} birthDate={birthDate} onOpen={onOpen} /></View>)
     await act(async () => {})
     return onOpen
   }
@@ -128,9 +130,8 @@ describe('Profil rows', () => {
 
   test.each([
     ['guest', {}, guest],
-    ['part off', { get_my_checkin_parts: { data: [{ draw: false }] } }, me],
     ['missing', { get_draw_status: { error: { code: 'PGRST202', message: 'x' }, status: 404 } }, me],
-    ['error', { get_draw_status: failed }, me],
+    ['no switches on the server', { get_my_checkin_parts: { error: { code: 'PGRST202', message: 'x' }, status: 404 } }, me],
     ['no prize this week and nothing of mine', { get_draw_status: { data: [] } }, me],
   ])('%s: nothing', async (_, over, session) => {
     serve(over)
@@ -189,7 +190,7 @@ describe('Profil rows', () => {
   test.each(['needs_guardian', 'needs_birthdate_or_guardian'])('%s with a listed guardian: not called linked', async eligibility => {
     serve({ get_draw_status: { data: [status({ eligibility, tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian')] } })
     await rows()
-    expect(screen.getByText(text('drawRowGuardianNone'))).toBeTruthy()
+    expect(screen.getByText(text('drawRowGuardianChange'))).toBeTruthy()
     expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
   })
 
@@ -197,7 +198,7 @@ describe('Profil rows', () => {
     serve({ get_draw_status: { data: [status({ eligibility: 'won_recently', tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian')] },
       get_my_prize: { data: [prize({ role: 'child', code: null, guardian_ready: false })] } })
     await rows()
-    expect(screen.getByText(text('drawRowGuardianNone'))).toBeTruthy()
+    expect(screen.getByText(text('drawRowGuardianChange'))).toBeTruthy()
     expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
   })
 
@@ -226,43 +227,256 @@ describe('Profil rows', () => {
   })
 })
 
+describe('Profil rows, the draw on: who sees the child’s code row', () => {
+  const child = () => screen.queryByText(text('drawHaveChildCode'))
+  async function rows(eligibility, birthDate, links = []) {
+    serve({ get_draw_status: { data: [status({ eligibility })] }, get_my_guardian_links: { data: links } })
+    await render(<DrawProfileRow session={me} lang={EN} birthDate={birthDate} onOpen={jest.fn()} />)
+    await act(async () => {})
+  }
+
+  test.each([
+    ['ok_self', ADULT], ['not_joined', ADULT], ['not_joined', null], ['needs_birthdate_or_guardian', null],
+  ])('%s with %s: shown', async (eligibility, birthDate) => {
+    await rows(eligibility, birthDate)
+    expect(child()).toBeTruthy()
+  })
+
+  test.each(['not_joined', 'needs_guardian', 'ok_guardian'])('%s, under 18: hidden', async eligibility => {
+    await rows(eligibility, MINOR)
+    expect(child()).toBeNull()
+    expect(screen.getByText(text('drawRules'))).toBeTruthy()
+  })
+
+  test('a birth date not read yet: hidden, then there once it is read', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'not_joined' })] } })
+    const view = await render(<DrawProfileRow session={me} lang={EN} birthDate={undefined} onOpen={jest.fn()} />)
+    await act(async () => {})
+    expect(screen.getByText(text('drawRules'))).toBeTruthy()
+    expect(child()).toBeNull()
+    await view.rerender(<DrawProfileRow session={me} lang={EN} birthDate={ADULT} onOpen={jest.fn()} />)
+    expect(child()).toBeTruthy()
+  })
+
+  test('under 18 with a child linked: the link can still be reached, under its own name', async () => {
+    await rows('needs_guardian', MINOR, [link('teen')])
+    expect(child()).toBeNull()
+    expect(screen.getByText(text('drawMyLinks'))).toBeTruthy()
+  })
+})
+
 describe('Profil rows, the draw switched off on the server', () => {
   const off = { get_my_checkin_parts: { data: [{ draw: false }] }, get_draw_status: { data: [] } }
-  async function rows() {
+  async function rows(session = me, ...rest) {
+    const birthDate = rest.length ? rest[0] : ADULT
     const onOpen = jest.fn()
-    await render(<View testID="host"><DrawProfileRow session={me} lang={EN} onOpen={onOpen} /></View>)
+    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} birthDate={birthDate} onOpen={onOpen} /></View>)
     await act(async () => {})
     return onOpen
   }
   const empty = () => expect(screen.getByTestId('host').children).toHaveLength(0)
+  const press = key => fireEvent.press(screen.getByText(text(key)))
+  const names = () => screen.queryAllByRole('button').map(b => b.props.accessibilityLabel)
+  const child = text('drawHaveChildCode')
 
-  test.each([['guardian', 'drawRowGuardianLinked', 'guardian'], ['teen', 'drawMyLinks', 'teen']])(
-    'a %s link keeps its row and nothing else', async (kind, key, view) => {
-      serve({ ...off, get_my_guardian_links: { data: [link(kind)] }, get_my_prize: { data: [prize()] } })
+  test.each([['guardian', 'drawRowGuardianLinked', 'guardian'], ['teen', 'drawMyLinks', 'main']])(
+    'a %s link keeps its row, beside the child code row only', async (kind, key, view) => {
+      serve({ ...off, get_my_guardian_links: { data: [link(kind)] } })
       const onOpen = await rows()
-      await fireEvent.press(screen.getByRole('button'))
-      expect(screen.getByText(text(key))).toBeTruthy()
+      expect(names()).toEqual([text(key), child])
+      await press(key)
       expect(onOpen.mock.calls).toEqual([[view]])
-      for (const k of ['drawRules', 'drawHaveChildCode', 'drawSeePrize', 'drawJoin']) expect(screen.queryByText(text(k))).toBeNull()
     })
 
   test.each([
-    ['no link', { data: [] }], ['an invite only', { data: [link('code')] }], ['links unreadable', failed],
-  ])('%s: nothing', async (_, answer) => {
+    ['no link', { data: [] }], ['an invite only', { data: [link('code')] }],
+  ])('%s: only the way to type a child’s code', async (_, answer) => {
     serve({ ...off, get_my_guardian_links: answer })
-    await rows()
+    const onOpen = await rows()
+    expect(names()).toEqual([child])
+    await press('drawHaveChildCode')
+    expect(onOpen.mock.calls).toEqual([['teen']])
+  })
+
+  test.each([['an adult', ADULT], ['no birth date', null]])(
+    '%s: the child’s code row is there', async (_, birthDate) => {
+      serve(off)
+      const onOpen = await rows(me, birthDate)
+      await press('drawHaveChildCode')
+      expect(onOpen.mock.calls).toEqual([['teen']])
+    })
+
+  test('a birth date not read yet: nothing flashes up', async () => {
+    serve(off)
+    await rows(me, undefined)
     empty()
   })
 
-  test('a later failed links read keeps the row', async () => {
+  test('a birth date under 18: no row for a child’s code, and no empty section', async () => {
+    serve(off)
+    await rows(me, MINOR)
+    empty()
+  })
+
+  test('a birth date under 18 with a guardian and a prize: those rows stay, the child’s code does not', async () => {
+    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] }, get_my_prize: { data: [prize({ role: 'child', code: null, guardian_ready: true })] } })
+    await rows(me, MINOR)
+    expect(names()).toEqual([text('drawSeePrize'), text('drawRowGuardianLinked')])
+  })
+
+  test.each(['get_my_guardian_links', 'get_my_prize'])('%s unreadable: it says so, and a child’s code can still be typed', async rpc => {
+    serve({ ...off, [rpc]: failed })
+    await rows()
+    expect(screen.getByText(text('drawLoadError'))).toBeTruthy()
+    expect(names()).toEqual([text('uiRetry'), child])
+  })
+
+  test.each([['an adult', ADULT], ['under 18', MINOR], ['a birth date not read yet', undefined]])(
+    '%s, switches unreadable: the section says so', async (_, birthDate) => {
+      serve({ ...off, get_my_checkin_parts: failed })
+      await rows(me, birthDate)
+      expect(screen.getByText(text('drawTitle'))).toBeTruthy()
+      expect(screen.getByText(text('drawLoadError'))).toBeTruthy()
+      expect(names()).toEqual([text('uiRetry')])
+    })
+
+  test('under 18 with prizes unreadable: the section says so instead of vanishing', async () => {
+    serve({ ...off, get_my_prize: failed })
+    await rows(me, MINOR)
+    expect(names()).toEqual([text('uiRetry')])
+  })
+
+  test('a guest: nothing and no call', async () => {
+    serve(off)
+    await rows(guest)
+    empty()
+    expect(calls()).toBe(0)
+  })
+
+  test.each(['winner', 'guardian', 'child'])('%s with an open prize: a row to it, and no ticket or join row', async role => {
+    serve({ ...off, get_my_prize: { data: [prize({ role, code: role === 'child' ? null : 'K7M42QXD' })] } })
+    const onOpen = await rows()
+    expect(names()).toEqual([text('drawSeePrize'), child])
+    await press('drawSeePrize')
+    expect(onOpen.mock.calls).toEqual([['prize']])
+  })
+
+  test('a settled prize: no row to it', async () => {
+    serve({ ...off, get_my_prize: { data: [prize({ state: 'used' })] } })
+    await rows()
+    expect(names()).toEqual([child])
+  })
+
+  test('an unfit guardian and an open prize: needs changing', async () => {
+    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] }, get_my_prize: { data: [prize({ role: 'child', code: null, guardian_ready: false })] } })
+    await rows()
+    expect(screen.getByText(text('drawRowGuardianChange'))).toBeTruthy()
+    expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
+  })
+
+  test('later failed links and prize reads keep both rows', async () => {
     const fire = []
     const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, fn) => { fire.push(fn); return { remove: jest.fn() } })
-    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] } })
+    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] }, get_my_prize: { data: [prize({ role: 'winner' })] } })
     await rows()
+    const before = names()
+    expect(before).toHaveLength(3)
     answers.get_my_guardian_links = failed
+    answers.get_my_prize = failed
     await act(async () => { fire.forEach(fn => fn('active')) })
-    expect(screen.getByText(text('drawRowGuardianLinked'))).toBeTruthy()
+    expect(names()).toEqual(before)
     spy.mockRestore()
+  })
+})
+
+describe('Profil rows with no connection', () => {
+  const failedLine = () => screen.queryByText(text('drawLoadError'))
+  async function rows() {
+    await render(<DrawProfileRow session={me} lang={EN} birthDate={ADULT} onOpen={jest.fn()} />)
+    await act(async () => {})
+  }
+
+  test('nothing readable: the line, and trying again brings the prize back', async () => {
+    serve({ get_my_prize: failed, get_draw_status: failed, get_my_checkin_parts: failed, get_my_guardian_links: failed })
+    await rows()
+    expect(failedLine()).toBeTruthy()
+    serve({ get_my_prize: { data: [prize()] } })
+    await fireEvent.press(screen.getByRole('button', { name: text('uiRetry') }))
+    await act(async () => {})
+    expect(failedLine()).toBeNull()
+    expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
+  })
+
+  test.each(['get_draw_status', 'get_my_checkin_parts'])('%s unreadable: a prize that did load keeps its row', async name => {
+    serve({ get_my_prize: { data: [prize()] }, [name]: failed })
+    await rows()
+    expect(failedLine()).toBeTruthy()
+    expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
+  })
+
+  test('trying again and still failing is said aloud, trying again and working is not', async () => {
+    const say = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {})
+    say.mockClear()
+    serve({ get_draw_status: failed })
+    await rows()
+    expect(say).not.toHaveBeenCalled()
+    const again = async () => { await fireEvent.press(screen.getByRole('button', { name: text('uiRetry') })); await act(async () => {}) }
+    await again()
+    expect(say.mock.calls).toEqual([[text('drawLoadError')]])
+    serve({ get_my_prize: { data: [prize()] } })
+    await again()
+    expect(say).toHaveBeenCalledTimes(1)
+    say.mockRestore()
+  })
+
+  test('while trying again the button is busy, and still failing leaves it usable', async () => {
+    serve({ get_draw_status: failed })
+    await rows()
+    let release
+    answers.get_draw_status = () => new Promise(done => { release = () => done(failed) })
+    const button = () => screen.getByRole('button', { name: text('uiRetry') })
+    await fireEvent.press(button())
+    expect(button().props.accessibilityState).toMatchObject({ busy: true, disabled: true })
+    await act(async () => { release() })
+    expect(button().props.accessibilityState).toMatchObject({ busy: false, disabled: false })
+    expect(failedLine()).toBeTruthy()
+  })
+
+  test('the draw on, prizes unreadable: the other rows and the line', async () => {
+    serve({ get_my_prize: failed })
+    await rows()
+    expect(failedLine()).toBeTruthy()
+    expect(screen.getByText('7')).toBeTruthy()
+  })
+
+  test('no prize this week and prizes unreadable: the line', async () => {
+    serve({ get_draw_status: { data: [] }, get_my_prize: failed })
+    await rows()
+    expect(failedLine()).toBeTruthy()
+  })
+
+  test('no answer at all: nothing at first, the line after 10 seconds', async () => {
+    jest.useFakeTimers()
+    try {
+      answers.get_my_checkin_parts = () => new Promise(() => {})
+      await rows()
+      await act(async () => { jest.advanceTimersByTime(9900) })
+      expect(failedLine()).toBeNull()
+      await act(async () => { jest.advanceTimersByTime(200) })
+      expect(failedLine()).toBeTruthy()
+    } finally { jest.useRealTimers() }
+  })
+
+  test('one read never answers: the prize that did load is there after 10 seconds', async () => {
+    jest.useFakeTimers()
+    try {
+      serve({ get_my_prize: { data: [prize()] } })
+      answers.get_draw_status = () => new Promise(() => {})
+      await rows()
+      await act(async () => { jest.advanceTimersByTime(10100) })
+      expect(failedLine()).toBeTruthy()
+      expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
+    } finally { jest.useRealTimers() }
   })
 })
 
@@ -272,10 +486,13 @@ describe('mounting', () => {
   const sources = dir => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? sources(`${dir}/${e.name}`) : /\.js$/.test(e.name) ? [`${dir}/${e.name}`] : [])
 
-  test('the Profil rows are mounted nowhere', () => {
+  test('Profil alone mounts the rows, after my check-ins, only when App hands it an opener', () => {
     const users = ['App.js', ...['screens', 'components', 'utils', 'constants'].flatMap(sources)]
       .filter(f => f !== 'components/checkins/DrawProfileRow.js' && /DrawProfileRow/.test(read(f)))
-    expect(users).toEqual([])
+    expect(users).toEqual(['screens/ProfileScreen.js'])
+    expect(read('screens/ProfileScreen.js')).toMatch(/<MyCheckins [^>]*\/>\n\s*\)\}\n\n\s*\{!!onOpenDraw && !!drop && <DrawProfileRow [^\n]*drop=\{drop\}/)
+    // `drop` exists for customers only, so no provider role ever sees the rows.
+    expect(read('screens/ProfileScreen.js')).toMatch(/const elegant = profile\?\.role === 'customer'\n[^]*?const drop = elegant \? \{[^\n]*\} : null/)
   })
 
   test('Home mounts the card once, under the duty and emergency tiles, outside the layout switch, only when on', () => {

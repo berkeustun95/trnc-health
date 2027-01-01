@@ -15,6 +15,7 @@ export function useServerRead(read, key, pollWhile) {
     const res = await asked.read()
     if (id !== request.current || latest.current.key !== asked.key) return
     setResult(prev => (!res.ok && prev?.ok && prev.key === asked.key ? prev : { ...res, key: asked.key }))
+    return res
   }, [])
 
   useEffect(() => {
