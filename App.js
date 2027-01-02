@@ -2,6 +2,7 @@ import { Component, Fragment, useEffect, useState, useRef, useCallback, useMemo 
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { View, Text, Image, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity, Pressable, Platform, TextInput, ScrollView, Linking, Animated, Share, Alert, Modal, Dimensions, AppState } from 'react-native'
 import { addBackListener } from './utils/backHandler'
+import { noteAppWindow } from './utils/appWindow'
 import EdgeSwipeStrip from './components/EdgeSwipeStrip'
 import { BlurView } from 'expo-blur'
 import * as Notifications from 'expo-notifications'
@@ -4161,7 +4162,7 @@ export default function App() {
   return (
     <SafeAreaProvider onTouchStart={() => { touchedRef.current = true }}>
      <SplashUpContext.Provider value={splashUp ? splashBarStyle : false}>
-      <View style={styles.rootFill} importantForAccessibility={oliSheetOpen ? 'no-hide-descendants' : 'auto'}>
+      <View style={styles.rootFill} onLayout={noteAppWindow} importantForAccessibility={oliSheetOpen ? 'no-hide-descendants' : 'auto'}>
         {content}
       </View>
       {/* Outside `content` so it floats over the tab bar, and before the sheets so they cover it. */}
