@@ -5,6 +5,8 @@
 // 'admin' (read with the service key, never a claim); the service key itself is refused. verify_jwt stays true.
 // The gate is the first statement of the handler: a refused call reads nothing and writes no ledger row.
 // Send-once ledger: admin_push_sends (20261217), service role only; separate from duty_push_runs on purpose.
+// A duty_swap push also needs a fresh duty_swaps row (20261288, written only by admin_swap_duty) by the same admin for the
+// row's current name, else 409 duty_swap_not_verified: the request shape is unchanged, an old client that never swapped is refused.
 // Test mode (test: true): recipients = audience ∩ the ADMIN_PUSH_TEST_USER_IDS secret. Logs: codes only.
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -34,6 +36,11 @@ const deps: Deps = {
     const { data, error } = await service.from('duty_list').select('name, duty_date').eq('id', id).maybeSingle()
     return { data: error ? null : data, error: !!error }
   },
+  async latestSwap(id) {
+    const { data, error } = await service.from('duty_swaps').select('new_name, admin_id, created_at')
+      .eq('duty_list_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle()
+    return { data: error ? null : data, error: !!error }
+  },
   profilePage: (role) => (after) => {
     let q = service.from('profiles').select('id, push_token, preferred_language', { count: 'exact' }).order('id').limit(1000)
     if (role) q = q.eq('role', role)
@@ -59,13 +66,6 @@ serve(async (req) => {
     return new Response(JSON.stringify({ ok: false, error: caller.error }), { status: caller.status, headers: { 'Content-Type': 'application/json' } })
   }
   const input = await req.json().catch(() => null)
-  // Stopgap (Berke, 2026-12-14): the Duty tab's direct duty_list UPDATE is blocked by RLS (0 rows, no error), so this
-  // push would announce the OLD pharmacy as the new one (two live sends did, 10:06/10:08). Refused until the
-  // admin swap RPC ships; the client shows the code. Broadcast is untouched. No ledger row is written.
-  if (input?.kind === 'duty_swap') {
-    console.error('admin-push: duty_swap_disabled')
-    return new Response(JSON.stringify({ ok: false, error: 'duty_swap_disabled' }), { status: 410, headers: { 'Content-Type': 'application/json' } })
-  }
   const result = await handle(input, caller.id, deps)
   return new Response(JSON.stringify(result.body), { status: result.status, headers: { 'Content-Type': 'application/json' } })
 })
