@@ -5,13 +5,15 @@ jest.mock('../components/ui/haptics', () => ({ haptic: () => {} }))
 
 import React from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { render, screen, fireEvent } from '@testing-library/react-native'
+import { render, screen, fireEvent, act } from '@testing-library/react-native'
 import BottomSheet from '../components/ui/BottomSheet'
 import { windowKind, becameSmallWindow } from '../utils/appWindow'
 import { questionState, startQuestion, answerQuestion } from '../utils/checkinQuestions'
 import { t } from '../constants/i18n'
 
 const L = 'English'
+beforeEach(() => jest.useFakeTimers())
+afterEach(() => jest.useRealTimers())
 // One row per case: [name, expected, window, screen, over]. Add measured rows here.
 const PHONE = [384, 853]
 const TABLET = [1280, 800]
@@ -47,7 +49,18 @@ test.each([
   ['no insets', null, [384, 412], PHONE, { insets: undefined }],
   ['keyboard open', null, [384, 412], PHONE, { keyboard: true }],
   ['iOS', null, [384, 412], PHONE, { os: 'ios' }],
-])('window: %s -> %s', (_, kind, win, screenSize, over) => {
+  ['a tall window that is only short of the screen by its bars', null, [384, 610], PHONE, { insets: BARS }],
+  // Measured on emulators (dp): root, screen, insets.
+  ['emulator fold, open', null, [852, 883], [852, 883], { insets: { top: 56, bottom: 32 } }],
+  ['emulator folded while running, stale screen', null, [443, 994], [852, 883], { insets: { top: 62, bottom: 24 } }],
+  ['emulator unfolded while running, stale screen', null, [852, 883], [443, 994], { insets: { top: 56, bottom: 32 } }],
+  ['emulator folded split', 'split', [443, 448], [443, 994], { insets: { top: 0, bottom: 2 } }],
+  ['emulator tablet landscape', null, [1280, 800], TABLET, { insets: { top: 24, bottom: 32 } }],
+  ['emulator tablet side-by-side split', null, [635, 800], TABLET, { insets: { top: 24, bottom: 32 } }],
+  ['emulator tablet upright', null, [800, 1280], [800, 1280], { insets: { top: 24, bottom: 32 } }],
+  ['emulator tablet rotating, root late', null, [1280, 800], [800, 1280], { insets: { top: 24, bottom: 32 } }],
+  ['emulator tablet upright split', 'split', [800, 635], [800, 1280], { insets: { top: 0, bottom: 32 } }],
+])('window: %s -> %s', (_, kind, win, screenSize, over = {}) => {  // a default: a 5th parameter would be jest's done()
   expect(windowKind(reading(win, screenSize, over))).toBe(kind)
 })
 
@@ -60,6 +73,11 @@ test('becoming small: a recognised window, clearly smaller than a start that was
   expect(becameSmallWindow({ win: size(PHONE), kind: 'split' }, reading([384, 412]))).toBe(false)
   expect(becameSmallWindow({ win: null, kind: null }, reading([384, 412]))).toBe(false)
   expect(becameSmallWindow(null, reading([384, 412]))).toBe(false)
+})
+
+test('a fold during a question, read with the screen from before it, is not becoming small', () => {
+  const start = { win: size([852, 883]), kind: null }
+  expect(becameSmallWindow(start, reading([443, 994], [852, 883], { insets: { top: 62, bottom: 24 } }))).toBe(false)
 })
 
 const client = (data, error = null, status = 200) => ({ rpc: async () => ({ data, error, status }) })
@@ -101,6 +119,19 @@ test('onLockedClose makes the X live without closing the sheet', async () => {
   expect(onLockedClose).toHaveBeenCalledTimes(1)
   expect(onClose).not.toHaveBeenCalled()
   expect(screen.getByText('body')).toBeTruthy()
+})
+
+test('Android back on another sheet is unchanged: locked stays, unlocked closes', async () => {
+  const onClose = jest.fn()
+  const back = () => act(async () => { screen.container.queryAll(e => e.type === 'Modal')[0].props.onRequestClose() })
+  await render(sheet({ locked: true, onClose }))
+  await back()
+  await act(() => jest.advanceTimersByTimeAsync(600))
+  expect(onClose).not.toHaveBeenCalled()
+  await screen.rerender(sheet({ onClose }))
+  await back()
+  await act(() => jest.advanceTimersByTimeAsync(600))
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
 
 test('with overlayModal the sheet is hidden from the screen reader only while the overlay is up', async () => {

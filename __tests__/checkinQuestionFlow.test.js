@@ -249,8 +249,12 @@ test('a second tap on Start or on an option sends nothing more', async () => {
   answers.question_answer = () => answer.promise
   await run('place')
   const button = screen.getByText(t('checkinQStart', L))
-  await fireEvent.press(button)
-  await fireEvent.press(button)
+  // The handler itself, twice inside one act: no redraw takes the button away in between.
+  let pressable = button
+  while (!pressable.props.onClick) pressable = pressable.parent
+  const event = { persist: () => {}, currentTarget: 1, target: 1, nativeEvent: {}, stopPropagation: () => {} }
+  await act(async () => { pressable.props.onClick(event); pressable.props.onClick(event) })
+  await flush()
   expect(calls('question_start')).toHaveLength(1)
   await act(async () => start.resolve(ok(Q)))
   await flush()
@@ -281,6 +285,48 @@ test('splitting during the question is treated as leaving', async () => {
   await flush(200)
   expect(has('checkinQLeft')).toBeTruthy()
   expect(calls('question_close')).toHaveLength(1)
+})
+
+test('a small size for about 20 ms does not close, and the next split still gets the whole settle', async () => {
+  Platform.OS = 'android'
+  await toQuestion()
+  await size(384, 412)
+  await flush(20)
+  await size(384, 853)
+  await flush(300)
+  expect(screen.getByText(Q.question)).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(0)
+  await size(384, 412)
+  await flush(300)
+  expect(has('checkinQLeft')).toBeNull()
+  await flush(200)
+  expect(has('checkinQLeft')).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(1)
+})
+
+test('a split entered through an intermediate size closes once, only after the settle', async () => {
+  Platform.OS = 'android'
+  await toQuestion()
+  await size(384, 590)
+  await flush(20)
+  await size(384, 412)
+  await flush(350)
+  expect(has('checkinQLeft')).toBeNull()
+  expect(calls('question_close')).toHaveLength(0)
+  await flush(50)
+  expect(has('checkinQLeft')).toBeTruthy()
+  await flush(600)
+  expect(calls('question_close')).toHaveLength(1)
+})
+
+test('a retried start is not sent into a split window', async () => {
+  Platform.OS = 'android'
+  answers.question_start = () => lost()
+  await toQuestion()
+  await size(384, 412)
+  await press(t('uiRetry', L))
+  expect(calls('question_start')).toHaveLength(1)
+  expect(has('checkinQFullScreen')).toBeTruthy()
 })
 
 test.each([
@@ -357,6 +403,22 @@ test('inactive never closes; background closes once', async () => {
   expect(calls('question_answer')).toHaveLength(0)
 })
 
+test('two background events before a redraw close once', async () => {
+  await toQuestion()
+  await act(async () => { AppState.currentState = 'background'; [...listeners].forEach(f => { f('background'); f('background') }) })
+  await flush()
+  expect(calls('question_close')).toHaveLength(1)
+})
+
+test('another account signing in during a question closes it and takes the card away', async () => {
+  await toQuestion()
+  await screen.rerender(<CheckinAction place={PLACE} session={{ user: { id: 'u2' } }} lang={L} />)
+  await flush(600)
+  expect(screen.queryByText(Q.question)).toBeNull()
+  expect(modals()).toHaveLength(0)
+  expect(calls('question_close')).toEqual([{ p_attempt_id: 'a1' }])
+})
+
 test('a close that failed is tried once more on return', async () => {
   answers.question_close = () => lost()
   await toQuestion()
@@ -379,8 +441,8 @@ test.each([['leaving the app', () => emit('background')], ['confirming Close', a
     expect(screen.queryByText(Q.question)).toBeNull()
   })
 
-test('unmounting during a question closes it', async () => {
-  await toQuestion()
+test.each(BOTH)('%s: unmounting during a question closes it', async entry => {
+  await toQuestion(entry)
   await screen.unmount()
   await flush()
   expect(calls('question_close')).toHaveLength(1)
