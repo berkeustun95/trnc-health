@@ -303,7 +303,7 @@ function PinMap({ lat, lng, live }) {
 }
 
 // open: the basket page is on screen; the map view mounts only then (delivery mode, with a pin), its empty frame stays through the slide-out.
-function DeliveryCard({ lang, delivery, onDelivery, onAddress, open, auto = false }) {
+function DeliveryCard({ lang, userId, delivery, onDelivery, onAddress, open, auto = false }) {
   const isHome = delivery.mode === 'delivery'
   const state = cardState(delivery.addressId ? delivery : null)
   const has = state !== 'none'
@@ -314,7 +314,7 @@ function DeliveryCard({ lang, delivery, onDelivery, onAddress, open, auto = fals
   useEffect(() => () => { alive.current = false; clearTimeout(timer.current) }, [])
   const [sheet, setSheet] = useState({ open: false, book: null })
   const openSheet = async () => {
-    const book = await loadBook()   // read again each time: no stale list after an edit or a delete
+    const book = await loadBook(userId)   // read again each time: no stale list after an edit or a delete
     if (alive.current) setSheet({ open: true, book })
   }
   // BottomSheet's onClose fires only for the user's own dismissal; a close we ask for slides out unannounced. So anything that opens the
@@ -325,11 +325,11 @@ function DeliveryCard({ lang, delivery, onDelivery, onAddress, open, auto = fals
     if (!fn) return
     timer.current = setTimeout(() => { timer.current = null; if (alive.current) fn() }, motion.sheetOut + 60)
   }
-  const choose = e => { setLastUsed(e.id); onDelivery(deliveryFromEntry(e)); closeThen() }
+  const choose = e => { setLastUsed(userId, e.id); onDelivery(deliveryFromEntry(e)); closeThen() }
   const pickHome = async () => {
     onDelivery({ mode: 'delivery' })
     if (delivery.addressId || isHome) return
-    const book = await loadBook()
+    const book = await loadBook(userId)
     const a = book.items.find(i => i.id === book.lastUsedId)
     if (!alive.current) return
     if (a) onDelivery(deliveryFromEntry(a)); else onAddress(null)   // an empty book goes straight into the editor
@@ -409,7 +409,7 @@ const PHONE_FIELD_W = 160
 // "Sepetim": slides in over the partner page and slides out again (reduced motion: no slide either way). The parent
 // keeps it mounted until onClosed, so Android back / the iOS edge swipe (EateryPartnerScreen's backRef flips `open`)
 // animate out too. The scroll area holds everything but the footer, which stays pinned above the nav bar / keyboard.
-export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, canCall = false, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null, auto = null }) {
+export function BasketPage({ partner, lang, userId, open, mode = 'whatsapp', onCall, canCall = false, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null, auto = null }) {
   const insets = useSafeAreaInsets()
   const { width: winW, fontScale } = useWindowDimensions()
   const kbTop = useKeyboardTop()
@@ -519,7 +519,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
                 ))}
               </Card>
               <Button variant="text" icon="trash-outline" title={t(phone ? 'eateryListClear' : 'eateryBasketClear', lang)} onPress={onClear} style={st.clear} />
-              {!phone && !site && <DeliveryCard lang={lang} delivery={delivery} onDelivery={onDelivery} onAddress={onAddress} open={open === true} auto={!!auto} />}
+              {!phone && !site && <DeliveryCard key={userId || ''} userId={userId} lang={lang} delivery={delivery} onDelivery={onDelivery} onAddress={onAddress} open={open === true} auto={!!auto} />}
               {!phone && !site && !!auto && (
                 <View ref={phoneBox} collapsable={false}>
                   <Card>

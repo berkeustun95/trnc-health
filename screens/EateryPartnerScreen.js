@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
+import { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, memo } from 'react'
 import { StatusBar } from 'expo-status-bar'
 import { View, Text, ScrollView, Animated, Linking, Modal, Pressable, AppState, StyleSheet, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -286,18 +286,10 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const autoOrder = whatsappOrdering && !isGuest(session) && partner.auto_order_enabled === true
   const [typedPhone, setTypedPhone] = useState(null)   // null = not typed: basketPhoneText picks the remembered pick-up number or the address's
   const [savedPhone, setSavedPhone] = useState(null)   // the last pick-up phone, kept on this phone only (utils/eateryAddress.js)
-  // Teslimat: mode is null until chosen (required). The address is one entry of this phone's address book (utils/eateryAddress.js):
+  // Teslimat: mode is null until chosen (required). The address is one entry of the signed-in account's book on this phone (utils/eateryAddress.js):
   // the last used one is selected on open; components/AddressEditor.js adds, edits and deletes. coords = its optional map pin.
   const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
   const onDelivery = useCallback(patch => { setOrderError(null); setDelivery(d => ({ ...d, ...patch })) }, [])
-  useEffect(() => {
-    let live = true
-    loadBook().then(book => {
-      const a = book.items.find(i => i.id === book.lastUsedId)
-      if (live && a) setDelivery(d => (d.addressId ? d : { ...d, ...deliveryFromEntry(a) }))
-    })
-    return () => { live = false }
-  }, [])
   useEffect(() => {
     let live = true
     setSavedPhone(null)   // another account on this phone starts without the last one's number
@@ -310,6 +302,21 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const [editor, setEditor] = useState({ shown: false, open: false, seed: null, step: 1, picker: false, key: 0 })
   const openEditor = (seed, step) => setEditor(e => ({ shown: true, open: true, seed, step: step || editorStartStep(seed), picker: false, key: e.key + 1 }))
   const closeEditor = () => setEditor(e => ({ ...e, open: false }))
+  const userId = session?.user?.id
+  useLayoutEffect(() => {   // before paint: the last person's address is never shown for a frame
+    let live = true
+    // Another person on this phone: nothing of the last one's address or order note stays on screen, in the editor or behind "Geri al".
+    setNote('')
+    setSnack(null)
+    dropSnapshot(partner.id)
+    setDelivery(d => ({ mode: d.mode, ...EMPTY_DELIVERY_ADDRESS }))
+    setEditor(e => ({ ...e, shown: false, open: false, seed: null, step: 1, picker: false }))
+    loadBook(userId).then(book => {
+      const a = book.items.find(i => i.id === book.lastUsedId)
+      if (live && a) setDelivery(d => (d.addressId ? d : { ...d, ...deliveryFromEntry(a) }))
+    })
+    return () => { live = false }
+  }, [userId])
   const editorBackTo = r => { if (r.close) closeEditor(); else setEditor(e => ({ ...e, step: r.step, picker: r.picker })) }
   const onAddressSaved = item => { setOrderError(null); setDelivery(d => ({ ...d, ...deliveryFromEntry(item) })); closeEditor() }
   // Deleting an entry that is not the selected one leaves the selection alone.
@@ -566,14 +573,14 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       if (own && mode === 'pickup') savePickupPhone(own.value, userId).then(kept => { if (kept) setSavedPhone(own.value) })
       clearBasket()   // already sent: there is no return from WhatsApp to clear it on
       setBasketOpen(false)
-      if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(delivery.addressId)
+      if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(userId, delivery.addressId)
       setDelivery(d => ({ ...d, mode: null }))
       setStatusTick(n => n + 1)   // read "Siparişin" and scroll up to it
       return
     }
     armedRef.current = { left: false }
     setBasketOpen(false)
-    if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(delivery.addressId)
+    if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(userId, delivery.addressId)
     const text = buildOrderMessage(serverOrderLines(res), note, res.code, delivery)
     setDelivery(d => ({ ...d, mode: null }))
     go('order_whatsapp', orderWhatsAppUrl(orderDigits, text), () => { armedRef.current = null })
@@ -693,13 +700,13 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       {lines.length > 0 && <OrderBar count={orderCount} totalText={orderTotalText} lang={lang} onOpen={openBasket} mode={listMode} closed={orderClosed} />}
       </View>
       {ordering && basketShown === true && (
-        <BasketPage partner={partner} lang={lang} mode={listMode} onCall={() => { if (callUrl) go('call', callUrl) }} canCall={!!callUrl} onSiteOrder={siteOrder} open={basketOpen === true} onClosed={() => setBasketShown(false)} lines={lines} onQty={onQty} onEditLine={editLine} formatMoney={formatMoney} totalText={orderTotalText}
+        <BasketPage partner={partner} lang={lang} userId={userId} mode={listMode} onCall={() => { if (callUrl) go('call', callUrl) }} canCall={!!callUrl} onSiteOrder={siteOrder} open={basketOpen === true} onClosed={() => setBasketShown(false)} lines={lines} onQty={onQty} onEditLine={editLine} formatMoney={formatMoney} totalText={orderTotalText}
           note={note} onNote={setNote} delivery={delivery} onDelivery={onDelivery} onAddress={openEditor} covered={editor.open === true} onClear={clearBasket} onSend={sendOrder} sending={sending} closed={orderClosed} opensText={opensText} orderError={orderError} ageGate={ageGate} onSignIn={() => onRequireAccount?.('gateEateryOrder')} onClose={() => setBasketOpen(false)} reduce={reduce}
           auto={autoOrder ? { value: phoneText, onChange: onTypedPhone, onForget: savedPhone && delivery.mode === 'pickup' ? forgetPhone : null } : null} />
       )}
       <SiteHandoff visible={handoff === true} partner={partner} lines={lines} totalText={orderTotalText} lang={lang} />
       {whatsappOrdering && editor.shown === true && (
-        <AddressEditor key={editor.key} lang={lang} auto={autoOrder} open={editor.open === true} step={editor.step} pickerOpen={editor.picker === true} seed={editor.seed} reduce={reduce}
+        <AddressEditor key={`${userId}:${editor.key}`} userId={userId} lang={lang} auto={autoOrder} open={editor.open === true} step={editor.step} pickerOpen={editor.picker === true} seed={editor.seed} reduce={reduce}
           onStep={n => setEditor(e => ({ ...e, step: n }))} onPicker={v => setEditor(e => ({ ...e, picker: v }))}
           onBack={() => editorBackTo(eateryPartnerBack({ editorOpen: true, editorStep: editor.step, pickerOpen: editor.picker === true }))}
           onClosed={() => setEditor(e => (e.open ? e : { ...e, shown: false }))} onSaved={onAddressSaved} onDeleted={onAddressDeleted} />

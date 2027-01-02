@@ -259,13 +259,14 @@ export default function ProviderScreen({ session, lang = 'English', facility, tr
   async function deleteAccount() {
     setDeletingAccount(true)
     setDeleteAccountError(null)
+    const userId = session?.user?.id
     const { error } = await supabase.rpc('delete_own_account')
     if (error) {
       setDeleteAccountError(error.message)
       setDeletingAccount(false)
       return
     }
-    await clearBook()   // delivery addresses live on this phone only; gone with the account (not on sign-out)
+    await clearBook(userId)   // delivery addresses live on this phone only; gone with the account (not on sign-out)
     await supabase.auth.signOut()
   }
 

@@ -1460,6 +1460,22 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     },
     {
+      "pr": 971,
+      "commit": "458660afa1359f3abfa329b90e80a450975399e9",
+      "what": "Food delivery: saved addresses belong to the signed-in account; a guest's move to the account that signs up within an hour; an account change resets the basket's address; the privacy text says so",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production (he confirmed the rules 2027-01-01). Goes out in the SAME app update as the privacy text (#966). Must be live before automatic orders are switched on, together with the fix for an account change while an order is being sent. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      },
+      {
+      "pr": 973,
+      "commit": "22665c5a2778d0b9be18dfaa594c63da7dee6ad1",
+      "what": "Admin tool \"History questions\" (off): see, edit, import, switch and delete the check-in questions and stories",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 972,
       "commit": "18547c0c2eddade56f3de9825db055049be81f77",
       "what": "Food delivery: WhatsApp no longer opens with the last person's order when the account changes while it is being sent",

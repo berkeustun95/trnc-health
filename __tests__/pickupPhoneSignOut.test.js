@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { setPickupPhoneUser, savePickupPhone, loadPickupPhone, clearPickupPhone, addAddress, loadBook } from '../utils/eateryAddress'
+import { setPickupPhoneUser, savePickupPhone, loadPickupPhone, clearPickupPhone, setAddressUser, endGuestAddresses, addAddress, loadBook } from '../utils/eateryAddress'
 
 const store = new Map()
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -13,7 +13,7 @@ const app = fs.readFileSync(path.join(__dirname, '../App.js'), 'utf8')
 const body = app.split('supabase.auth.onAuthStateChange((event, session) => {')[1].split('\n    })\n')[0]
 const as = id => ({ user: { id } })
 const emit = (event, session = event === 'SIGNED_OUT' ? null : as('u1')) => {
-  const known = { event, session, clearPickupPhone, setPickupPhoneUser, AsyncStorage, KEY_PENDING: 'pending', toSignUpRef: { current: false }, menuAnim: { setValue() {} } }
+  const known = { event, session, clearPickupPhone, setPickupPhoneUser, setAddressUser, endGuestAddresses, AsyncStorage, KEY_PENDING: 'pending', toSignUpRef: { current: false }, menuAnim: { setValue() {} } }
   const scope = new Proxy(known, { has: (_, k) => typeof k === 'string', get: (o, k) => (k in o ? o[k] : typeof k === 'string' ? () => {} : undefined) })
   new Function('scope', `with (scope) {${body}}`)(scope)
 }
@@ -26,6 +26,7 @@ const settle = () => new Promise(r => setImmediate(r))
 
 beforeEach(() => {
   setPickupPhoneUser('u1')
+  setAddressUser(null)
   store.clear()
   AsyncStorage.getItem.mockImplementation(async k => store.get(k) ?? null)
   AsyncStorage.setItem.mockImplementation(async (k, v) => { store.set(k, v) })
@@ -54,12 +55,17 @@ test('a storage failure at sign-out does not throw', async () => {
   await settle()
 })
 
-test('the saved delivery addresses are not touched by a sign-out', async () => {
-  const r = await addAddress({ kind: 'home', name: 'Test', district: 'Test', street: 'Test sokak', building: '1', phone: '0533 000 00 00' })
+test('a sign-out keeps the account\'s delivery addresses, for that account only', async () => {
+  emit('SIGNED_IN')
+  const r = await addAddress('u1', { kind: 'home', name: 'Test', district: 'Test', street: 'Test sokak', building: '1', phone: '0533 000 00 00' })
   expect(r.ok).toBe(true)
   emit('SIGNED_OUT')
-  await settle()
-  expect((await loadBook()).items).toHaveLength(1)
+  expect((await loadBook('u1')).items).toHaveLength(0)   // nobody is signed in
+  emit('SIGNED_IN', as('u2'))
+  expect((await loadBook('u2')).items).toHaveLength(0)
+  expect((await loadBook('u1')).items).toHaveLength(0)
+  emit('SIGNED_IN')
+  expect((await loadBook('u1')).items).toHaveLength(1)
 })
 
 test('another account taking over without a sign-out (an e-mail link) clears it', async () => {
@@ -129,5 +135,5 @@ test('a late answer for the last account does not touch the number of the one si
 
 test('App.js imports what its listener calls', () => {
   const names = app.match(/import \{([^}]*)\} from '\.\/utils\/eateryAddress'/)[1].split(',').map(x => x.trim())
-  expect(names).toEqual(expect.arrayContaining(['clearPickupPhone', 'setPickupPhoneUser']))
+  expect(names).toEqual(expect.arrayContaining(['clearPickupPhone', 'setPickupPhoneUser', 'setAddressUser', 'endGuestAddresses']))
 })

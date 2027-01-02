@@ -21,7 +21,7 @@ import { invalidateBlockedTerms, moderationErrorKey } from '../utils/profanity'
 import { normalizeForModeration } from '../utils/moderationNormalize'
 import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
-import { MARKETPLACE, EVENTS_ORGANISER, CHECKIN_DRAW } from '../constants/redesign'
+import { MARKETPLACE, EVENTS_ORGANISER, CHECKIN_DRAW, CHECKIN_QUESTIONS } from '../constants/redesign'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { EATERY_DAYS, HOURS_DEFAULT, hoursToForm, formToHours, hoursFormValid, hoursFormChanged, formatTimeInput, hoursDayHint, nicosiaDate } from '../constants/eatery'
 import { ConfirmDialog } from '../components/ui'
@@ -39,6 +39,7 @@ import PartnersTab from '../components/admin/PartnersTab'
 import EventsOrganiserSettings from '../components/admin/EventsOrganiserSettings'
 import EventsPlaceTools from '../components/admin/EventsPlaceTools'
 import WeeklyDraw from '../components/admin/WeeklyDraw'
+import HistoryQuestions from '../components/admin/HistoryQuestions'
 import OrganiserReviewList from '../components/admin/OrganiserReviewList'
 import OrganiserAdminRowActions from '../components/admin/OrganiserAdminRowActions'
 import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
@@ -122,7 +123,7 @@ const ROLES = ['customer', 'admin']
 // Turning a partner OFF still needs no SQL at all: MODULE_FLAGS.homeServices over OTA.
 const TABS = ['Dashboard', 'Reports', 'Changes', 'Claims', 'Providers', 'Credentials', 'Facilities', 'Duty', 'Users', 'Broadcast', 'Events', 'Properties', 'Agents',
   'HomeServices',
-  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', 'Rental', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'Orders', ...(CHECKIN_DRAW ? ['WeeklyDraw'] : []), 'DataJobs', 'Moderation']
+  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', 'Rental', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'Orders', ...(CHECKIN_DRAW ? ['WeeklyDraw'] : []), ...(CHECKIN_QUESTIONS ? ['HistoryQuestions'] : []), 'DataJobs', 'Moderation']
 
 function newUuid() {
   try {
@@ -5777,6 +5778,10 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // The Reports tab's Open view closes on Back before the shell goes Home (pattern: App.js dovecBackRef).
   const reportsBackRef = useRef(null)
   const usersBackRef = useRef(null)
+  const questionsBackRef = useRef(null)
+  // Set only while History questions is on screen: whatever would leave it asks about unsaved text first, and waits out a write.
+  const questionsLeaveRef = useRef(null)
+  const leaveThen = go => { if (!questionsLeaveRef.current?.(go)) go() }
   // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
   const [kb, setKb] = useState(false)
   const barFootprint = useAdminTabBarFootprint()
@@ -5792,8 +5797,10 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const goShell = k => { setShell(k); setStatsOpen(false) }
   const tabBarPress = k => {
     if (k === shell) { if (search || searchOpen || fromSearch) { setSearch(null); setSearchOpen(false); setFromSearch(false) } goShell(k); return }
-    if (search || searchOpen || fromSearch) clearSearch()
-    goShell(k)
+    leaveThen(() => {
+      if (search || searchOpen || fromSearch) clearSearch()
+      goShell(k)
+    })
   }
   const backToSearch = () => { setFromSearch(false); setEntry(null); setShell('home'); setSearchOpen(true) }
   const openFromSearch = (k, what) => { setEntry({ ...what, at: Date.now() }); setFromSearch(true); setSearchOpen(false); setStatsOpen(false); setShell(k) }
@@ -5802,12 +5809,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
     if (!openRequest) return
     // A tab switch now would lose an un-copied Restaurant PIN; left unconsumed, the request runs when the lock clears.
     if (pinBusy) return
-    clearSearch()
-    setTab(openRequest.tab)
-    setShell('more')
-    setStatsOpen(false)
-    if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
-    if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)
+    leaveThen(() => {
+      clearSearch()
+      setTab(openRequest.tab)
+      setShell('more')
+      setStatsOpen(false)
+      if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
+      if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)
+    })
     onOpenRequestHandled?.()
   }, [openRequest?.at, pinBusy])
 
@@ -5821,6 +5830,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   useEffect(() => {
     const sub = addBackListener(() => {
       if (pinBusy) return true
+      if (shell === 'more' && questionsBackRef.current?.()) return true
       if (shell === 'reports' && reportsBackRef.current?.()) return true
       if (shell === 'users' && usersBackRef.current?.()) return true
       if (shell !== 'home' && fromSearch) { backToSearch(); return true }
@@ -5908,7 +5918,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         {shell === 'more' && (
       <View style={s.container}>
         <View style={s.moreTop}>
-          <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => signOutThisDevice()} accessibilityRole="button" accessibilityLabel="Sign out">
+          <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => leaveThen(() => signOutThisDevice())} accessibilityRole="button" accessibilityLabel="Sign out">
             <Text style={s.signOutText}>Sign out</Text>
           </TouchableOpacity>
         </View>
@@ -5916,12 +5926,16 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         <ToolTabs
           tools={TABS}
           active={tab}
-          onSelect={k => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }}
+          onSelect={k => {
+            const go = () => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }
+            if (k === tab) go()
+            else leaveThen(go)
+          }}
           style={s.tabBar}
           contentContainerStyle={s.tabBarContent}
           renderTool={(k, handlers) => (
             <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} {...handlers} disabled={pinBusy}>
-              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k === 'WeeklyDraw' ? 'Weekly draw' : k}</Text>
+              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k === 'WeeklyDraw' ? 'Weekly draw' : k === 'HistoryQuestions' ? 'History questions' : k}</Text>
             </TouchableOpacity>
           )}
         />
@@ -5957,6 +5971,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'RestaurantHours' && <RestaurantHoursTab lang={adminLang} onBusyChange={setPinBusy} />}
           {tab === 'Orders' && <OrdersTab key={ordersOpen?.at ?? 'tab'} lang={adminLang} initialView={ordersOpen?.view} busy={pinBusy} onBusyChange={setPinBusy} />}
           {tab === 'WeeklyDraw'    && <WeeklyDraw />}
+          {tab === 'HistoryQuestions' && <HistoryQuestions backRef={questionsBackRef} leaveRef={questionsLeaveRef} onBusyChange={setPinBusy} />}
           {tab === 'DataJobs'      && <DataJobsTab lang={adminLang} />}
           {tab === 'Moderation'    && <ModerationTab />}
         </View>
@@ -5966,7 +5981,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
               chain, so the Explore module is previewed from here. REMOVE at Slice 5 when
               the real customer tile ships (gated on MODULE_FLAGS.explore). */}
           {onShowExplore && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExplore} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowExplore)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="map-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Open Explore (preview)</Text>
             </TouchableOpacity>
@@ -5975,7 +5990,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {/* Dev-only (utils/exploreReview.js): App.js passes this only when EXPLORE_REVIEW,
               which a release bundle folds to false. */}
           {onShowExploreReview && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExploreReview} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowExploreReview)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="walk-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Keşfet map (review mode)</Text>
             </TouchableOpacity>
@@ -5984,7 +5999,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {/* Same reason as Explore above: admins never reach the customer module chain, so
               the dark Student Hub (MODULE_FLAGS.studentHub) is previewed from here. */}
           {onShowStudentHub && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowStudentHub} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowStudentHub)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="school-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Open Student Hub (preview)</Text>
             </TouchableOpacity>
@@ -6008,7 +6023,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             </View>
           )}
           {onShowDovec && (
-            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowDovec} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowDovec)} activeOpacity={0.85} accessibilityRole="button">
               <Ionicons name="business-outline" size={16} color={colors.primaryDark} />
               <Text style={s.explorePreviewText}>Open Döveç projects (preview)</Text>
             </TouchableOpacity>
