@@ -15,6 +15,7 @@ import { EateryLogo, PlaceholderTag, PlaceholderFrame, PhotoPager, OpenChip, eat
 import { logContactEvent, newId } from '../utils/logContactEvent'
 import { openEaterySite } from '../utils/eaterySite'
 import { supabase, isGuest } from '../lib/supabase'
+import { sendAs } from '../utils/sendAs'
 import { IS_PREVIEW, EATERY_DEMO, CONTACT_LOGGING, partnerContactNumbers, effectiveWhatsapp, useBasket, changeQty, setLine, lineKey, dishQty, dishUsesSheet, clearAll, undo, dropSnapshot } from '../utils/eateryBasket'
 import { loadBook, setLastUsed, loadPickupPhone, savePickupPhone, clearPickupPhone, watchSender } from '../utils/eateryAddress'
 import { basketPhoneText } from '../utils/eateryAddressCore'
@@ -534,10 +535,10 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       requestId = autoRequestId(userId, partner.id, key, newId)
     }
     let res = null, kind = null, answered = false
-    const plainOrder = () => supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))
+    const plainOrder = () => sendAs(userId, supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode)))
     try {
       let { data, error } = own
-        ? await supabase.rpc('place_eatery_order', placeOrderArgs(partner.id, sent, mode, requestId, expected, contact))
+        ? await sendAs(userId, supabase.rpc('place_eatery_order', placeOrderArgs(partner.id, sent, mode, requestId, expected, contact)))
         : await plainOrder()
       if (error || !data) kind = own ? autoErrorKind(error) : orderErrorKind(error)
       else {

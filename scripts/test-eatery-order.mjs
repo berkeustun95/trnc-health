@@ -293,6 +293,7 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('screen: the call passes the type from orderMode(delivery), read on its own line', [src.includes("supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))"), src.includes('const mode = orderMode(delivery)')], [true, true])
   eq('screen: supabase is used only by the two order rpcs', (src.match(/supabase\s*\.\s*\w+/g) || []), ['supabase.rpc', 'supabase.rpc'])
   eq('screen: the other one is place_eatery_order with placeOrderArgs(', src.includes("supabase.rpc('place_eatery_order', placeOrderArgs("), true)
+  eq('screen: both orders go out under the login of the person who tapped', [src.includes("sendAs(userId, supabase.rpc('create_eatery_order',"), src.includes("sendAs(userId, supabase.rpc('place_eatery_order',")], [true, true])
   // every logContactEvent( call has exactly three top-level arguments
   const argCounts = []
   for (const m of src.matchAll(/logContactEvent\(/g)) {
