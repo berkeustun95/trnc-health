@@ -1482,6 +1482,14 @@
       "since": "2027-01-01",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Must be live before automatic orders are switched on, together with #971. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 976,
+      "commit": "9698ea2106a1ce4a9cf77f043f6eef467a9a29c1",
+      "what": "Food delivery: an order leaves the phone under the login of the person who tapped send, or not at all",
+      "since": "2027-01-02",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Must be live before automatic orders are switched on, together with #971 and #972. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }

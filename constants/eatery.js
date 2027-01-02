@@ -512,10 +512,11 @@ export function orderErrorKind(err) {
 }
 
 // Automatic path: 'lost' = no answer came back (network, or an error place_eatery_order did not raise itself), so the order may
-// have landed. Its own refusals are P0001 (20261321): an answer, with the usual text.
+// have landed. Its own refusals are P0001 (20261321): an answer, with the usual text. NOT_SENT (utils/sendAs.js): nothing left the phone.
+export const NOT_SENT = 'not_sent'
 export function autoErrorKind(err) {
   const kind = orderErrorKind(err)
-  return kind === 'generic' && err?.code !== 'P0001' ? 'lost' : kind
+  return kind === 'generic' && err?.code !== 'P0001' && err?.code !== NOT_SENT ? 'lost' : kind
 }
 
 // The ONLY arguments create_eatery_order receives: ids and quantities (and, for a line with options, their ids and quantities),

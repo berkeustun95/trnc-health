@@ -4,7 +4,10 @@ const path = require('path')
 const E = require('../constants/eatery')
 const store = require('../utils/eateryAutoOrders')
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: async () => null, setItem: async () => {}, removeItem: async () => {} }))
+const mockAuth = { getSession: null }
+jest.mock('../lib/supabase', () => ({ supabase: { auth: { getSession: () => mockAuth.getSession() } } }))
 const { watchSender, setPickupPhoneUser } = require('../utils/eateryAddress')
+const { sendAs } = require('../utils/sendAs')
 
 const screen = fs.readFileSync(path.join(__dirname, '..', 'screens/EateryPartnerScreen.js'), 'utf8')
 const from = screen.indexOf('  const sendOrder = async () => {')
@@ -23,15 +26,36 @@ const DELIVERY = { mode: 'delivery', addressId: 'ad1', kind: 'home', street: 'Te
 
 let n = 0
 // replies: what the server answers, in call order; an Error instance is thrown.
-async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = true, mode = 'pickup', keeps = true, known = user, switchAt = 0, to: next = 'u2' } = {}) {
+async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = true, mode = 'pickup', keeps = true, known = user, switchAt = 0, to: next = 'u2', logins = [] } = {}) {
   setPickupPhoneUser(known)
+  // logins: whose login the phone holds at each request, in order (the sender's when left out); an Error is thrown.
+  let asked = 0
+  mockAuth.getSession = async () => {
+    const who = asked < logins.length ? logins[asked] : user
+    asked++
+    if (who instanceof Error) throw who
+    if (who !== user) setPickupPhoneUser(who)
+    return { data: { session: who ? { access_token: `token-${who}`, user: { id: who } } : null } }
+  }
   const calls = [], seen = { error: [], whatsapp: [], tick: 0, hidden: [], cleared: 0, remembered: 0, lastUsed: 0, saved: [], shownPhone: [] }
   const env = {
-    ...E, ...store, watchSender,
+    ...E, ...store, watchSender, sendAs,
     whatsappOrdering: true, lines, sendingRef: { current: false }, ageGate: null, delivery: mode === 'pickup' ? { mode } : DELIVERY, autoOrder: auto,
     phoneText: phone, note: '', partner: { id: 'p1', name: 'P' }, session: { user: { id: user } }, orderDigits: '900000000000',
     armedRef: { current: null }, newId: () => `rid${++n}`, eateryOrderClosed: () => false, isGuest: () => false,
-    supabase: { rpc: async (name, args) => { calls.push({ name, args }); const r = replies[calls.length - 1]; if (calls.length === switchAt) setPickupPhoneUser(next); if (r instanceof Error) throw r; return r } },
+    // like the library: nothing leaves before the request is awaited
+    supabase: { rpc: (name, args) => {
+      const headers = {}
+      const go = async () => {
+        calls.push({ name, args, login: headers.Authorization })
+        const r = replies[calls.length - 1]
+        if (calls.length === switchAt) setPickupPhoneUser(next)
+        if (r instanceof Error) throw r
+        return r
+      }
+      const request = { setHeader: (k, v) => { headers[k] = v; return request }, then: (a, b) => go().then(a, b) }
+      return request
+    } },
     hideAutoOrder: code => seen.hidden.push(code), rememberAutoOrder: () => { seen.remembered++ },
     setNow: () => {}, setSending: () => {}, setOrderError: e => seen.error.push(e), setStatusTick: () => { seen.tick++ },
     onRefresh: () => {}, clearBasket: () => { seen.cleared++ }, setBasketOpen: () => {}, setLastUsed: () => { seen.lastUsed++ }, setDelivery: () => {},
@@ -39,7 +63,7 @@ async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = tru
     go: (_action, url) => seen.whatsapp.push(url),
   }
   await new Function(...Object.keys(env), `${body}\nreturn sendOrder`)(...Object.values(env))()
-  return { calls: calls.map(c => c.name), args: calls.map(c => c.args), shown: seen.error[seen.error.length - 1], lost: store.autoAnswerWasLost(user, 'p1'), ...seen }
+  return { calls: calls.map(c => c.name), args: calls.map(c => c.args), logins: calls.map(c => c.login), shown: seen.error[seen.error.length - 1], lost: store.autoAnswerWasLost(user, 'p1'), ...seen }
 }
 const PLACE = 'place_eatery_order', CREATE = 'create_eatery_order'
 
@@ -178,6 +202,34 @@ describe('the account changes while the order is being sent', () => {
     expect((await send([ok(plain)], { auto: false, known: null })).whatsapp).toHaveLength(1)
     expect((await send([ok(plain)], { auto: false, known: null, switchAt: 1, to: 'u1' })).whatsapp).toHaveLength(1)
     expect((await send([ok(plain)], { auto: false, known: null, switchAt: 1 })).whatsapp).toHaveLength(0)
+  })
+})
+
+describe('the account changes between the tap and the order leaving the phone', () => {
+  const quiet = r => [r.whatsapp, r.lastUsed, r.cleared, r.remembered, r.saved, r.lost]
+  const nothing = [[], 0, 0, 0, [], false]
+
+  test.each([['another account', 'u2'], ['nobody (signed out)', null]])('%s now: neither order is sent, nothing is shown or marked lost', async (_label, who) => {
+    for (const auto of [true, false]) {
+      const r = await send([sent], { auto, mode: 'delivery', logins: [who] })
+      expect([r.calls, quiet(r), r.shown]).toEqual([[], nothing, null])
+    }
+  })
+
+  test('before the second, plain order: only the first one left', async () => {
+    const r = await send([ok(newer), ok(plain)], { mode: 'delivery', logins: ['u1', 'u2'] })
+    expect([r.calls, quiet(r), r.shown]).toEqual([[PLACE], nothing, null])
+  })
+
+  test("every order carries its sender's own login", async () => {
+    expect((await send([ok(newer), ok(plain)])).logins).toEqual(['Bearer token-u1', 'Bearer token-u1'])
+    expect((await send([ok(plain)], { auto: false })).logins).toEqual(['Bearer token-u1'])
+  })
+
+  test('the login cannot be read: an error, not a lost order, and the next tap goes through', async () => {
+    const r = await send([sent], { logins: [new Error('storage')] })
+    expect([r.calls, quiet(r), r.shown]).toEqual([[], nothing, 'generic'])
+    expect((await send([sent])).cleared).toBe(1)
   })
 })
 
