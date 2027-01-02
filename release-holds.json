@@ -1490,6 +1490,14 @@
       "since": "2027-01-02",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Must be live before automatic orders are switched on, together with #971 and #972. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 790,
+      "commit": "48ef9918f6bc293f126a5357e3e65926ea09e89d",
+      "what": "Admin Duty tab: \"Swap duty list entry\" saves for real and shows an error when a save fails",
+      "since": "2027-01-02",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Needs migration 20261288 and the admin-push deploy first. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
