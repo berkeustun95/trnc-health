@@ -100,6 +100,7 @@ import TERMS_TR   from './terms.tr.js'
 // shipped: 2026-12-28 is the live Döveç version.
 // Bumped 2026-12-28.2 -> 2027-01-01 for the walking line: our server rounds the walker's position to about 10 m, and HeiGIT says it
 // keeps full requests for up to 7 days. Own notice text. Terms unchanged. Set the real go-live day before merge.
+// Also carries saved delivery addresses kept per account (and the last pick-up number kept on the phone); both are in the notice text.
 export const LEGAL_VERSION = '2027-01-01'
 
 // Which i18n key the policy-updated notice shows for each LEGAL_VERSION. A version with no entry falls back
