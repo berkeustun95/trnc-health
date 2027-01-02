@@ -620,7 +620,7 @@ WITH report AS (
     ('20261217_admin_push_sends','admin_push_sends','push_ok'),
     ('20261217_admin_push_sends','admin_push_sends','push_errors'),
     ('20261217_admin_push_sends','admin_push_sends','error_kinds'),
-    -- 20261288: the duty swap log's 8 columns; registered ahead of the apply; red until it runs.
+    -- 20261288: the duty swap log's 10 columns; registered ahead of the apply; red until it runs.
     ('20261288_admin_swap_duty','duty_swaps','id'),
     ('20261288_admin_swap_duty','duty_swaps','duty_list_id'),
     ('20261288_admin_swap_duty','duty_swaps','duty_date'),

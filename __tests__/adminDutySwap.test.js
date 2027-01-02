@@ -56,7 +56,7 @@ beforeEach(() => {
   mockRpcCalls.length = 0
   mockInvoke.mockReset()
   mockInvoke.mockResolvedValue({ data: { ok: true, outcome: 'sent', recipients: 3, pushed: 2, test: true }, error: null })
-  mockTables.duty_list = [{ id: 'd1', name: 'Alpha Pharmacy', address: 'Main St', phone: null, region: 'Famagusta', open_from: '09:00', open_until: '18:00' }]
+  mockTables.duty_list = [{ id: 'd1', duty_date: famagustaDate(), name: 'Alpha Pharmacy', address: 'Main St', phone: null, region: 'Famagusta', open_from: '09:00', open_until: '18:00' }]
   mockRpc.admin_duty_swap_candidates = { data: [CAND], error: null }
   mockRpc.admin_data_jobs = { data: [], error: null }
   mockRpc.admin_user_counts = { data: { total: 0, new_today: 0, new_week: 0, new_month: 0, daily: [], accounts: 0, guests: 0, platform_ios: 0, platform_android: 0, platform_unknown: 0 }, error: null }
@@ -168,6 +168,78 @@ test('an unsent notification blocks the next swap until it is sent or skipped', 
   await fireEvent.press(screen.getByText(E('adminSwapPushSkip')))
   expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(false)
   expect(mockInvoke).toHaveBeenCalledTimes(1)
+})
+
+test.each(['auth_unavailable', 'unauthorized'])('refused before the id was claimed (%s): retry re-sends the same id', async code => {
+  mockRpc.admin_swap_duty = OK(false)
+  mockInvoke.mockResolvedValueOnce(HTTP(code))
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminPushSwapError').replace('{error}', code))
+  await fireEvent.press(screen.getByText(E('adminSwapPushRetry')))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(2))
+  expect(mockInvoke.mock.calls[1][1].body.request_id).toBe(mockInvoke.mock.calls[0][1].body.request_id)
+})
+
+const unchecked = E('adminSwapUnchecked').replace('{old}', 'Alpha Pharmacy').replace('{new}', 'Beta Pharmacy')
+
+test('lost answer, unreadable roster, Cancel: says so outside the sheet; a later check that finds it saved announces it once', async () => {
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  mockTableError.duty_list = true
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapUnconfirmed'))
+  await fireEvent.press(screen.getByText('Cancel'))
+  await screen.findByText(unchecked)
+  expect(mockInvoke).not.toHaveBeenCalled()
+  delete mockTableError.duty_list
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy' }]
+  await fireEvent.press(screen.getByText(E('adminSwapRetry')))
+  await screen.findByText(successText.replace('{date}', famagustaDate()))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+  expect(mockInvoke.mock.calls[0][1].body).toMatchObject({ kind: 'duty_swap', duty_list_id: 'd1' })
+  expect(screen.queryByText(unchecked)).toBeNull()
+})
+
+test('a swap that commits after Cancel is announced the next time Swap is tapped', async () => {
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapErrGeneric').replace('{error}', 'Network request failed'))
+  await fireEvent.press(screen.getByText('Cancel'))
+  await waitFor(() => expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(false))
+  expect(mockInvoke).not.toHaveBeenCalled()
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy' }]
+  await fireEvent.press(screen.getByText('Swap'))
+  await screen.findByText(successText.replace('{date}', famagustaDate()))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+})
+
+test('a save that never answers: the sheet stops waiting and can be closed', async () => {
+  const real = global.setTimeout
+  const spy = jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms, ...a) => real(fn, ms === 20000 ? 50 : ms, ...a))
+  try {
+    mockRpc.admin_swap_duty = new Promise(() => {})
+    await openSheet()
+    await pickAndConfirm()
+    await screen.findByText(E('adminSwapErrGeneric').replace('{error}', 'timeout'))
+    await fireEvent.press(screen.getByText('Cancel'))
+    await waitFor(() => expect(screen.queryByText('Replace pharmacy')).toBeNull())
+    expect(mockInvoke).not.toHaveBeenCalled()
+  } finally { spy.mockRestore() }
+})
+
+test('the sheet names the day of the row itself, not the typed date', async () => {
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], duty_date: '2026-12-02' }]
+  await openSheet()
+  await screen.findByText('Replacing · 2026-12-02')
+})
+
+test('a long server message is cut', async () => {
+  mockRpc.admin_swap_duty = { data: null, error: { code: '500', message: 'x'.repeat(5000) } }
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapErrGeneric').replace('{error}', 'x'.repeat(120)))
 })
 
 test('a search with no match says so', async () => {
