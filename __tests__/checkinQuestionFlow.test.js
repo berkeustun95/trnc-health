@@ -1,0 +1,457 @@
+// History question from both check-in entry points: the real screens and the real hook, with only the client and the
+// native edges mocked. All places, questions and stories are made up.
+const mockFlags = { questions: true, draw: true }
+jest.mock('../constants/redesign', () => Object.defineProperties({ ...jest.requireActual('../constants/redesign') }, {
+  CHECKIN_QUESTIONS: { get: () => mockFlags.questions },
+  CHECKIN_DRAW: { get: () => mockFlags.draw },
+}))
+jest.mock('@expo/vector-icons', () => new Proxy({}, { get: () => () => null }))
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }))
+jest.mock('expo-location', () => ({ Accuracy: { Highest: 6 } }))
+jest.mock('../utils/locationServices', () => ({ askedFix: async () => ({ coords: { latitude: 35.1, longitude: 33.3, accuracy: 10 } }) }))
+jest.mock('../utils/permissionPrimer', () => ({ requestWithPrimer: async () => ({ status: 'granted' }) }))
+let mockId = 0
+jest.mock('../utils/logContactEvent', () => ({ newId: () => `req-${++mockId}` }))
+jest.mock('../components/DisplayNameCheck', () => ({ useDisplayNameCheck: () => [null, () => {}], displayNameSaveError: jest.fn(), NameFeedback: () => null }))
+jest.mock('../components/ui', () => ({
+  Button: require('../components/ui/Button').default, BottomSheet: require('../components/ui/BottomSheet').default,
+  CategoryIcon: () => null, Card: () => null, ConfirmDialog: () => null,
+}))
+jest.mock('../components/ui/haptics', () => ({ haptic: () => {} }))
+jest.mock('../components/checkins/question/focus', () => ({ focusOn: () => () => {} }))
+const mockRpc = jest.fn()
+jest.mock('../lib/supabase', () => {
+  const chain = data => {
+    const q = new Proxy({}, {
+      get: (_, name) => (name === 'then' ? (ok, no) => Promise.resolve({ data, error: null, status: 200 }).then(ok, no) : () => q),
+    })
+    return q
+  }
+  return {
+    supabase: {
+      rpc: (...args) => mockRpc(...args),
+      from: table => chain(table === 'profiles'
+        ? { display_name: 'made-up', checkins_notice_at: '2027-01-01' }
+        : [{ id: 'p1', name: 'Made-up Tower', category: 'landmark', latitude: 35.1, longitude: 33.3 }]),
+      functions: {
+        invoke: async (_, { body }) => ({
+          data: body.action === 'nearby' ? { places: [{ id: 'g1', name: 'Made-up Cafe', lat: 35.1, lng: 33.3 }] } : { id: 'gc1' },
+          error: null,
+        }),
+      },
+    },
+  }
+})
+
+import React from 'react'
+import { AccessibilityInfo, AppState, Dimensions, Platform } from 'react-native'
+import { render, screen, fireEvent, act } from '@testing-library/react-native'
+import CheckinAction from '../components/checkins/CheckinAction'
+import NearbyCheckin from '../components/checkins/NearbyCheckin'
+import { noteAppWindow } from '../utils/appWindow'
+import { t, tCount } from '../constants/i18n'
+
+const L = 'Turkish'
+const SESSION = { user: { id: 'u1' } }
+const PLACE = { id: 'p1', latitude: 35.1, longitude: 33.3 }
+const Q = { attempt_id: 'a1', question: 'Made-up question?', options: ['Red', 'Green', 'Blue'], seconds: 20 }
+const STORY = 'A made-up story about a tower.'
+const ok = data => ({ data, error: null, status: 200 })
+const refused = (message, status = 400) => ({ data: null, error: { message }, status })
+const lost = () => refused('failed to fetch', 0)
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
+
+let answers, listeners
+const emit = async state => { AppState.currentState = state; await act(async () => { [...listeners].forEach(f => f(state)) }); await flush() }
+const flush = (ms = 20) => act(() => jest.advanceTimersByTimeAsync(ms))
+const calls = fn => mockRpc.mock.calls.filter(c => c[0] === fn).map(c => c[1])
+const press = async text => { await fireEvent.press(screen.getByText(text)); await flush() }
+const has = key => screen.queryByText(t(key, L))
+const x = async () => { await fireEvent.press(screen.getAllByLabelText(t('uiClose', L)).at(-1)); await flush(600) }
+const modals = () => screen.container.queryAll(e => e.type === 'Modal')
+const back = async () => { await act(async () => { modals()[0].props.onRequestClose() }); await flush(600) }
+const size = (width, height) => act(async () => { noteAppWindow({ nativeEvent: { layout: { width, height } } }) })
+const tree = () => JSON.stringify(screen.toJSON())
+
+const realOS = Platform.OS
+const realGet = Dimensions.get.bind(Dimensions)
+
+beforeEach(async () => {
+  jest.useFakeTimers()
+  Object.assign(mockFlags, { questions: true, draw: true })
+  listeners = new Set(); mockId = 0
+  AppState.currentState = 'active'
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, f) => { listeners.add(f); return { remove: () => listeners.delete(f) } })
+  jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false)
+  jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {})
+  jest.spyOn(Dimensions, 'get').mockImplementation(name => (name === 'screen' ? { width: 384, height: 853, scale: 2, fontScale: 1 } : realGet(name)))
+  await size(384, 853)
+  answers = {
+    check_in: () => ok([{ checkin_id: 'c1', already: false }]),
+    question_state: () => ok('ready'),
+    question_start: () => ok(Q),
+    question_answer: () => ok({ result: 'right', correct: 'SECRET-POSITION', story: STORY, tickets_added: 2 }),
+    question_close: () => ok(null),
+    get_draw_status: () => ok([]),
+  }
+  mockRpc.mockReset()
+  mockRpc.mockImplementation(async (fn, args) => answers[fn](args))
+})
+afterEach(() => { Platform.OS = realOS; jest.restoreAllMocks(); jest.useRealTimers() })
+
+const ENTRIES = {
+  place: {
+    mount: props => render(<CheckinAction place={PLACE} session={SESSION} lang={L} {...props} />),
+    checkIn: () => press(t('checkinCta', L)),
+  },
+  nearby: {
+    mount: props => render(<NearbyCheckin session={SESSION} lang={L} {...props} />),
+    checkIn: async () => { await press(t('checkinCta', L)); await press('Made-up Tower') },
+  },
+}
+const BOTH = Object.keys(ENTRIES)
+const run = async (entry, props) => {
+  await ENTRIES[entry].mount(props)
+  await ENTRIES[entry].checkIn()
+  await flush(600)
+}
+const toQuestion = async (entry = 'place') => { await run(entry); await press(t('checkinQStart', L)) }
+const noQuestion = () => { expect(has('checkinQHere')).toBeNull(); expect(has('checkinQHave')).toBeNull() }
+
+describe.each(BOTH)('%s: silent cases are exactly the flag-off screen', entry => {
+  const baseline = async () => {
+    mockFlags.questions = false
+    await run(entry)
+    await flush(4000)
+    const out = tree()
+    expect(calls('question_state')).toHaveLength(0)
+    await screen.unmount()
+    mockFlags.questions = true
+    return out
+  }
+
+  test.each([
+    ['none', () => ok('none')],
+    ['failed', () => lost()],
+    ['slow', () => new Promise(() => {})],
+  ])('%s', async (_, reply) => {
+    const off = await baseline()
+    answers.question_state = reply
+    await run(entry)
+    await flush(4000)
+    expect(screen.getByText(t('checkinDone', L))).toBeTruthy()
+    expect(tree()).toBe(off)
+  })
+
+  test('the done state is on screen before the state reply', async () => {
+    const wait = deferred()
+    answers.question_state = () => wait.promise
+    await run(entry)
+    expect(screen.getByText(t('checkinDone', L))).toBeTruthy()
+    noQuestion()
+    await act(async () => wait.resolve(ok('ready')))
+    await flush(600)
+    expect(has('checkinQHere')).toBeTruthy()
+    expect(modals()).toHaveLength(1)
+  })
+})
+
+test.each([
+  ['place unmounted', 'place', () => screen.unmount()],
+  ['place changed', 'place', () => screen.rerender(<CheckinAction place={{ ...PLACE, id: 'p2' }} session={SESSION} lang={L} />)],
+  ['signed-in user changed', 'place', () => screen.rerender(<CheckinAction place={PLACE} session={{ user: { id: 'u2' } }} lang={L} />)],
+  ['another Modal opened', 'place', () => screen.rerender(<CheckinAction place={PLACE} session={SESSION} lang={L} questionBlocked />)],
+  ['nearby sheet closed', 'nearby', () => x()],
+  ['a Google row pressed', 'nearby', () => press('Made-up Cafe')],
+  ['app not active', 'place', () => emit('background')],
+])('a late state reply after %s opens nothing', async (_, entry, move) => {
+  const wait = deferred()
+  answers.question_state = () => wait.promise
+  await run(entry)
+  await move()
+  await act(async () => wait.resolve(ok('ready')))
+  await flush(600)
+  expect(screen.queryByText(t('checkinQHere', L))).toBeNull()
+})
+
+test('a Google row never asks', async () => {
+  await ENTRIES.nearby.mount()
+  await press(t('checkinCta', L))
+  await press('Made-up Cafe')
+  expect(screen.getByText(t('checkinDone', L))).toBeTruthy()
+  expect(calls('question_state')).toHaveLength(0)
+})
+
+describe.each(BOTH)('%s: playing', entry => {
+  test('a right answer with the draw: one Modal, ticket row, story, never the position', async () => {
+    answers.get_draw_status = () => ok([{ week_start: '2027-01-04', prize: 'Made-up prize', eligibility: 'ok_self' }])
+    await toQuestion(entry)
+    expect(screen.getByText(Q.question)).toBeTruthy()
+    expect(screen.getByText(t('checkinQPill', L).replace('{tickets}', tCount('drawTickets', 2, L)))).toBeTruthy()
+    expect(modals()).toHaveLength(1)
+    await press('Green')
+    expect(calls('question_answer')).toEqual([{ p_attempt_id: 'a1', p_choice: 1, p_lang: L }])
+    expect(has('checkinQRightDraw')).toBeTruthy()
+    expect(screen.getByText(`+${tCount('drawTickets', 2, L)}`)).toBeTruthy()
+    expect(screen.getByText(STORY)).toBeTruthy()
+    expect(tree()).not.toContain('SECRET-POSITION')
+    await press(t('checkinQDone', L))
+    await flush(600)
+    expect(modals()).toHaveLength(0)
+    expect(screen.getByText(t('checkinCta', L))).toBeTruthy()
+  })
+
+  test('Later closes the sheet and starts nothing', async () => {
+    await run(entry)
+    await press(t('checkinQLater', L))
+    await flush(600)
+    expect(modals()).toHaveLength(0)
+    expect(calls('question_start')).toHaveLength(0)
+  })
+
+  test('X and back open the confirm, back again keeps going, Close closes the attempt', async () => {
+    await toQuestion(entry)
+    await x()
+    expect(has('checkinQCloseAsk')).toBeTruthy()
+    await back()
+    expect(has('checkinQCloseAsk')).toBeNull()
+    expect(screen.getByText(Q.question)).toBeTruthy()
+    await back()
+    await press(t('checkinQCloseYes', L))
+    expect(has('checkinQClosed')).toBeTruthy()
+    expect(calls('question_close')).toEqual([{ p_attempt_id: 'a1' }])
+    expect(modals()).toHaveLength(1)
+  })
+})
+
+test('without the draw the right answer has no ticket word', async () => {
+  mockFlags.draw = false
+  await toQuestion()
+  await press('Green')
+  expect(has('checkinQRight')).toBeTruthy()
+  expect(screen.queryByText(`+${tCount('drawTickets', 2, L)}`)).toBeNull()
+  expect(calls('get_draw_status')).toHaveLength(0)
+})
+
+test('tried: the line and one button', async () => {
+  answers.question_state = () => ok('tried')
+  await run('place')
+  expect(has('checkinQTried')).toBeTruthy()
+  expect(has('checkinQStart')).toBeNull()
+})
+
+test('a second tap on Start or on an option sends nothing more', async () => {
+  const start = deferred(), answer = deferred()
+  answers.question_start = () => start.promise
+  answers.question_answer = () => answer.promise
+  await run('place')
+  const button = screen.getByText(t('checkinQStart', L))
+  await fireEvent.press(button)
+  await fireEvent.press(button)
+  expect(calls('question_start')).toHaveLength(1)
+  await act(async () => start.resolve(ok(Q)))
+  await flush()
+  await press('Green')
+  await press('Red')
+  expect(calls('question_answer')).toHaveLength(1)
+})
+
+test('in split screen Start calls nothing; full screen clears the line', async () => {
+  Platform.OS = 'android'
+  await run('place')
+  await size(384, 412)
+  await press(t('checkinQStart', L))
+  expect(calls('question_start')).toHaveLength(0)
+  expect(has('checkinQFullScreen')).toBeTruthy()
+  await size(384, 853)
+  expect(has('checkinQFullScreen')).toBeNull()
+  await press(t('checkinQStart', L))
+  expect(calls('question_start')).toHaveLength(1)
+})
+
+test('splitting during the question is treated as leaving', async () => {
+  Platform.OS = 'android'
+  await toQuestion()
+  await size(384, 412)
+  await flush(300)
+  expect(has('checkinQLeft')).toBeNull()
+  await flush(200)
+  expect(has('checkinQLeft')).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(1)
+})
+
+test.each([
+  ['a passing size', [[384, 412], [384, 853]]],
+  ['an unrecognised change', [[290, 645]]],
+])('%s during the question does nothing', async (_, sizes) => {
+  Platform.OS = 'android'
+  await toQuestion()
+  for (const s of sizes) { await size(...s); await flush(200) }
+  await flush(600)
+  expect(screen.getByText(Q.question)).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(0)
+})
+
+test.each([
+  ['background then size', async () => { await emit('background'); await size(384, 412) }],
+  ['size then background', async () => { await size(384, 412); await flush(100); await emit('background') }],
+  ['both at once', async () => {
+    await act(async () => {
+      noteAppWindow({ nativeEvent: { layout: { width: 384, height: 412 } } })
+      AppState.currentState = 'background'
+      ;[...listeners].forEach(f => f('background'))
+    })
+  }],
+])('leaving by %s ends once', async (_, move) => {
+  Platform.OS = 'android'
+  await toQuestion()
+  await move()
+  await flush(600)
+  expect(has('checkinQLeft')).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(1)
+})
+
+describe.each(BOTH)('%s: closing the offer', entry => {
+  test('Start during the slide-out starts nothing', async () => {
+    await run(entry)
+    const start = screen.getByText(t('checkinQStart', L))
+    await fireEvent.press(screen.getAllByLabelText(t('uiClose', L)).at(-1))
+    await fireEvent.press(start)
+    await flush(600)
+    expect(calls('question_start')).toHaveLength(0)
+    expect(modals()).toHaveLength(0)
+  })
+})
+
+test('a state reply during the slide-out of the nearby list opens nothing', async () => {
+  const wait = deferred()
+  answers.question_state = () => wait.promise
+  await run('nearby')
+  await fireEvent.press(screen.getAllByLabelText(t('uiClose', L)).at(-1))
+  await act(async () => wait.resolve(ok('ready')))
+  expect(screen.queryByText(t('checkinQHere', L))).toBeNull()
+  await flush(600)
+  expect(modals()).toHaveLength(0)
+})
+
+test('the offer is headed and announced', async () => {
+  await run('nearby')
+  expect(has('checkinQHave')).toBeTruthy()
+  expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(
+    `${t('checkinQHere', L)} ${t('checkinQHave', L)}. ${tCount('checkinQHow', 20, L)}`)
+})
+
+test('inactive never closes; background closes once', async () => {
+  await toQuestion()
+  await emit('inactive')
+  expect(screen.getByText(Q.question)).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(0)
+  await emit('background')
+  await emit('background')
+  await emit('active')
+  expect(has('checkinQLeft')).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(1)
+  expect(calls('question_answer')).toHaveLength(0)
+})
+
+test('a close that failed is tried once more on return', async () => {
+  answers.question_close = () => lost()
+  await toQuestion()
+  await emit('background')
+  await emit('active')
+  await emit('background')
+  await emit('active')
+  expect(calls('question_close')).toHaveLength(2)
+})
+
+test.each([['leaving the app', () => emit('background')], ['confirming Close', async () => { await x(); await press(t('checkinQCloseYes', L)) }]])(
+  '%s while the question is on its way closes the late attempt and never shows it', async (_, move) => {
+    const wait = deferred()
+    answers.question_start = () => wait.promise
+    await toQuestion()
+    await move()
+    await act(async () => wait.resolve(ok(Q)))
+    await flush()
+    expect(calls('question_close')).toEqual([{ p_attempt_id: 'a1' }])
+    expect(screen.queryByText(Q.question)).toBeNull()
+  })
+
+test('unmounting during a question closes it', async () => {
+  await toQuestion()
+  await screen.unmount()
+  await flush()
+  expect(calls('question_close')).toHaveLength(1)
+})
+
+test('a lost start is retried with the same request id', async () => {
+  answers.question_start = jest.fn().mockReturnValueOnce(lost()).mockReturnValue(ok(Q))
+  await toQuestion()
+  expect(has('checkinQNoSignal')).toBeTruthy()
+  await press(t('uiRetry', L))
+  expect(calls('question_start').map(a => a.p_request_id)).toEqual(['req-1', 'req-1'])
+  expect(screen.getByText(Q.question)).toBeTruthy()
+})
+
+test.each([['NO_QUESTION', 'checkinQGone'], ['ALREADY_ASKED', 'checkinQTried'], ['BANNED', 'checkinNotAllowed'], ['AUTH_REQUIRED', 'drawSignInRetry']])(
+  'a start refused with %s ends on one line', async (code, key) => {
+    answers.question_start = () => refused(code)
+    await toQuestion()
+    expect(has(key)).toBeTruthy()
+    expect(has('checkinQOk')).toBeTruthy()
+  })
+
+test('a lost answer is retried once, then by hand with the same choice; a late one says so', async () => {
+  answers.question_answer = jest.fn()
+    .mockReturnValueOnce(lost()).mockReturnValueOnce(lost())
+    .mockReturnValue(ok({ result: 'timeout', story: null, tickets_added: 0 }))
+  await toQuestion()
+  await press('Blue')
+  expect(calls('question_answer')).toHaveLength(2)
+  expect(has('checkinQNotSent')).toBeTruthy()
+  await press(t('uiRetry', L))
+  expect(calls('question_answer').map(a => a.p_choice)).toEqual([2, 2, 2])
+  expect(has('checkinQLate')).toBeTruthy()
+})
+
+test('time runs out: waits, asks with no choice, asks again after BAD_CHOICE', async () => {
+  answers.question_answer = jest.fn().mockReturnValueOnce(refused('BAD_CHOICE')).mockReturnValue(ok({ result: 'timeout', story: STORY, tickets_added: 0 }))
+  await toQuestion()
+  await flush(20000)
+  expect(has('checkinQStoryLoading')).toBeTruthy()
+  expect(calls('question_answer')).toHaveLength(0)
+  await flush(3500)
+  expect(calls('question_answer')).toEqual([{ p_attempt_id: 'a1', p_choice: null, p_lang: L }])
+  await flush(1100)
+  expect(screen.getByText(STORY)).toBeTruthy()
+  expect(has('checkinQTimeUp')).toBeTruthy()
+  expect(has('checkinQLate')).toBeNull()
+})
+
+test('time runs out with no signal: settles without a story after three tries', async () => {
+  answers.question_answer = () => lost()
+  await toQuestion()
+  await flush(40000)
+  expect(calls('question_answer')).toHaveLength(3)
+  expect(has('checkinQDone')).toBeTruthy()
+  expect(has('checkinQStory')).toBeNull()
+})
+
+test('time runs out while the confirm is open: the confirm goes', async () => {
+  await toQuestion()
+  await x()
+  await flush(21000)
+  expect(has('checkinQCloseAsk')).toBeNull()
+  expect(has('checkinQStoryLoading')).toBeTruthy()
+  expect(calls('question_close')).toHaveLength(0)
+})
+
+test('with a screen reader: 40 seconds, said at 20', async () => {
+  AccessibilityInfo.isScreenReaderEnabled.mockResolvedValue(true)
+  answers.question_start = () => ok({ ...Q, seconds: 40 })
+  await run('place')
+  expect(screen.getByText(tCount('checkinQHow', 40, L))).toBeTruthy()
+  await press(t('checkinQStart', L))
+  expect(calls('question_start')[0].p_more_time).toBe(true)
+  await flush(20000)
+  expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(tCount('checkinQSecondsLeft', 20, L))
+})
