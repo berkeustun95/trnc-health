@@ -18,7 +18,10 @@ jest.mock('../lib/supabase', () => {
   return {
     supabase: {
       from: jest.fn(chain),
-      rpc: jest.fn(async name => (name in mockRpc ? mockRpc[name] : { data: null, error: { code: 'PGRST202', message: 'missing' } })),
+      rpc: jest.fn(name => {
+        const p = Promise.resolve(name in mockRpc ? mockRpc[name] : { data: null, error: { code: 'PGRST202', message: 'missing' } })
+        return Object.assign(p, { abortSignal: () => p })
+      }),
       functions: { invoke: jest.fn(async () => mockInvoke.current) },
       auth: { signOut: jest.fn() },
     },

@@ -9,6 +9,7 @@ const mockTableError = {}
 const mockRpc = {}
 const mockInvoke = jest.fn()
 const mockRpcCalls = []
+const mockSignals = []
 jest.mock('../lib/supabase', () => {
   const chain = table => {
     const c = new Proxy({}, { get: (_, k) => (k === 'then' ? res => res(mockTableError[table] ? { data: null, error: { message: 'read failed' } } : { data: mockTables[table] ?? [], error: null, count: 0 }) : () => c) })
@@ -17,7 +18,11 @@ jest.mock('../lib/supabase', () => {
   return {
     supabase: {
       from: jest.fn(chain),
-      rpc: jest.fn(async (name, args) => { mockRpcCalls.push([name, args]); return name in mockRpc ? mockRpc[name] : { data: null, error: { code: 'PGRST202', message: 'missing' } } }),
+      rpc: jest.fn((name, args) => {
+        mockRpcCalls.push([name, args])
+        const p = Promise.resolve(name in mockRpc ? mockRpc[name] : { data: null, error: { code: 'PGRST202', message: 'missing' } })
+        return Object.assign(p, { abortSignal: signal => { mockSignals.push(signal); return p } })
+      }),
       functions: { invoke: (...a) => mockInvoke(...a) },
       auth: { signOut: jest.fn() },
     },
@@ -54,6 +59,7 @@ beforeEach(() => {
   for (const k of Object.keys(mockRpc)) delete mockRpc[k]
   for (const k of Object.keys(mockTableError)) delete mockTableError[k]
   mockRpcCalls.length = 0
+  mockSignals.length = 0
   mockInvoke.mockReset()
   mockInvoke.mockResolvedValue({ data: { ok: true, outcome: 'sent', recipients: 3, pushed: 2, test: true }, error: null })
   mockTables.duty_list = [{ id: 'd1', duty_date: famagustaDate(), name: 'Alpha Pharmacy', address: 'Main St', phone: null, region: 'Famagusta', open_from: '09:00', open_until: '18:00' }]
@@ -181,7 +187,8 @@ test.each(['auth_unavailable', 'unauthorized'])('refused before the id was claim
   expect(mockInvoke.mock.calls[1][1].body.request_id).toBe(mockInvoke.mock.calls[0][1].body.request_id)
 })
 
-const unchecked = E('adminSwapUnchecked').replace('{old}', 'Alpha Pharmacy').replace('{new}', 'Beta Pharmacy')
+const unchecked = E('adminSwapUnchecked').replace('{old}', 'Alpha Pharmacy').replace('{new}', 'Beta Pharmacy').replace('{date}', famagustaDate())
+const notSaved = E('adminSwapNotSaved').replace('{name}', 'Alpha Pharmacy').replace('{date}', famagustaDate())
 
 test('lost answer, unreadable roster, Cancel: says so outside the sheet; a later check that finds it saved announces it once', async () => {
   mockRpc.admin_swap_duty = LOST
@@ -205,14 +212,67 @@ test('a swap that commits after Cancel is announced the next time Swap is tapped
   mockRpc.admin_swap_duty = LOST
   await openSheet()
   await pickAndConfirm()
-  await screen.findByText(E('adminSwapErrGeneric').replace('{error}', 'Network request failed'))
+  await screen.findByText(E('adminSwapUnconfirmed'))
   await fireEvent.press(screen.getByText('Cancel'))
+  await screen.findByText(notSaved)
   await waitFor(() => expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(false))
   expect(mockInvoke).not.toHaveBeenCalled()
   mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy' }]
   await fireEvent.press(screen.getByText('Swap'))
   await screen.findByText(successText.replace('{date}', famagustaDate()))
   await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+})
+
+test('two lost answers in a row: the first one, which saved, is still found and announced', async () => {
+  mockRpc.admin_duty_swap_candidates = { data: [CAND, { ...CAND, name: 'Gamma Pharmacy' }], error: null }
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  mockTableError.duty_list = true
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapUnconfirmed'))
+  delete mockTableError.duty_list
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy' }]
+  await fireEvent.press(screen.getByText('Gamma Pharmacy'))
+  await fireEvent.press(screen.getByText('Confirm'))
+  await screen.findByText(successText.replace('{date}', famagustaDate()))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+})
+
+test.each([true, false])('a swap found later is sent the way it was confirmed (test %s), not by the switch as it is now', async test => {
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  const toggle = screen.getByRole('switch')
+  if (toggle.props.value !== test) await fireEvent(toggle, 'valueChange', test)
+  mockTableError.duty_list = true
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapUnconfirmed'))
+  await fireEvent(screen.getByRole('switch'), 'valueChange', !test)
+  delete mockTableError.duty_list
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy' }]
+  await fireEvent.press(screen.getByText('Cancel'))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+  expect(mockInvoke.mock.calls[0][1].body.test).toBe(test)
+})
+
+test('a send that may have gone out, then a refused retry: still says it may have gone out', async () => {
+  mockRpc.admin_swap_duty = OK(false)
+  mockInvoke.mockResolvedValueOnce({ data: null, error: { name: 'FunctionsFetchError' } }).mockResolvedValueOnce(HTTP('unauthorized'))
+  await openSheet()
+  await pickAndConfirm()
+  await fireEvent.press(await screen.findByText(E('adminSwapPushRetry')))
+  await screen.findByText(E('adminSwapPushUnsure').replace('{error}', 'unauthorized'))
+})
+
+test('an unreadable duty list says so and can be reloaded', async () => {
+  mockTableError.duty_list = true
+  await render(<AdminScreen session={{ user: { id: 'admin-1' } }} lang="English" />)
+  await fireEvent.press(await screen.findByLabelText('More'))
+  await fireEvent.press(screen.getByText('Duty'))
+  await screen.findByText(/Couldn't load the duty list/)
+  expect(screen.queryByText('No duty entries for this date.')).toBeNull()
+  delete mockTableError.duty_list
+  await fireEvent.press(screen.getByText(E('adminSwapRetry')))
+  await screen.findByText('Alpha Pharmacy')
 })
 
 test('a save that never answers: the sheet stops waiting and can be closed', async () => {
@@ -222,7 +282,8 @@ test('a save that never answers: the sheet stops waiting and can be closed', asy
     mockRpc.admin_swap_duty = new Promise(() => {})
     await openSheet()
     await pickAndConfirm()
-    await screen.findByText(E('adminSwapErrGeneric').replace('{error}', 'timeout'))
+    await screen.findByText(E('adminSwapUnconfirmed'))
+    expect(mockSignals[0].aborted).toBe(true)
     await fireEvent.press(screen.getByText('Cancel'))
     await waitFor(() => expect(screen.queryByText('Replace pharmacy')).toBeNull())
     expect(mockInvoke).not.toHaveBeenCalled()
@@ -270,7 +331,7 @@ test('a lost answer: error shown, no admin-push, and the list re-reads what the 
   await openSheet()
   mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy (saved)' }]
   await pickAndConfirm()
-  await screen.findByText(E('adminSwapErrGeneric').replace('{error}', 'Network request failed'))
+  await screen.findByText(E('adminSwapUnconfirmed'))
   expect(mockInvoke).not.toHaveBeenCalled()
   await screen.findByText('Beta Pharmacy (saved)')
 })

@@ -1409,18 +1409,18 @@ const SWAP_PUSH_UNSURE = ['network', 'server_error', 'push_failed']
 // React Native on Android sets no request timeout: an answer later than this counts as lost.
 const SWAP_SAVE_WAIT_MS = 20000
 const SWAP_PUSH_WAIT_MS = 60000
-function withTimeout(request, ms, late) {
+function withTimeout(request, ms, late, onLate) {
   let timer
-  const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(late), ms) })
+  const timeout = new Promise(resolve => { timer = setTimeout(() => { resolve(late); onLate?.() }, ms) })
   return Promise.race([request, timeout]).finally(() => clearTimeout(timer))
 }
 
 const swapPushPrevious = res => (res.data?.outcome === 'duplicate' ? res.data.previous || 'unknown' : null)
 
-// { text, tone: 'ok' | 'plain' | 'bad', retry }
-function swapPushNote(res, lang) {
+// { text, tone: 'ok' | 'plain' | 'bad', retry }. unsure: an earlier try under the same id may have reached people.
+function swapPushNote(res, lang, unsure) {
   const fail = (key, code, retry) => ({ text: t(key, lang).replace('{error}', code), tone: 'bad', retry })
-  if (res.code) return fail(SWAP_PUSH_UNSURE.includes(res.code) ? 'adminSwapPushUnsure' : 'adminPushSwapError', res.code, SWAP_PUSH_RETRY.includes(res.code))
+  if (res.code) return fail(unsure || SWAP_PUSH_UNSURE.includes(res.code) ? 'adminSwapPushUnsure' : 'adminPushSwapError', res.code, SWAP_PUSH_RETRY.includes(res.code))
   const previous = swapPushPrevious(res)
   if (previous === 'no_recipients') return { text: t('adminPushNoRecipients', lang), tone: 'bad', retry: false }
   if (SWAP_PUSH_REFUSED.includes(previous) || SWAP_PUSH_UNSENT.includes(previous)) return fail('adminPushSwapError', previous, SWAP_PUSH_UNSENT.includes(previous))
@@ -1445,6 +1445,8 @@ function DutyTab({ lang }) {
   const [swapDate, setSwapDate] = useState(() => famagustaDate())
   const [dutyEntries, setDutyEntries] = useState([])
   const [loadingEntries, setLoadingEntries] = useState(false)
+  const [entriesError, setEntriesError] = useState(false)
+  const [entriesTry, setEntriesTry] = useState(0)
   const [swapTarget, setSwapTarget] = useState(null)
   const [swapModalVisible, setSwapModalVisible] = useState(false)
   const [swapSearch, setSwapSearch] = useState('')
@@ -1459,7 +1461,7 @@ function DutyTab({ lang }) {
   const [swapTest, setSwapTest] = useState(defaultTestSend)
   const swapJob = useRef(null)
   const swapBusy = useRef(false)
-  const swapLost = useRef(null)   // { entryId, oldName, newName, date, coordsMissing }: saved or not, we never heard
+  const swapLost = useRef([])   // swaps whose answer was lost, oldest first: { entryId, oldName, newName, date, coordsMissing, test, checked }
   const swapCandFor = useRef(null)
   const swapDateNow = useRef(swapDate)
   swapDateNow.current = swapDate
@@ -1488,10 +1490,11 @@ function DutyTab({ lang }) {
       const rows = await readEntries(swapDate)
       if (swapDateNow.current !== swapDate) return
       setDutyEntries(rows ?? [])
+      setEntriesError(!rows)
       setLoadingEntries(false)
     }
     loadEntries()
-  }, [swapDate])
+  }, [swapDate, entriesTry])
 
   async function saveDuty() {
     if (!selectedId) return
@@ -1536,13 +1539,10 @@ function DutyTab({ lang }) {
   }
 
   async function openSwap(entry) {
-    if (swapLost.current) {
-      if (!swapStart()) return
-      const clear = await settleLostSwap()
-      swapEnd()
-      if (!clear) return
-    }
-    setSwapNote(null)
+    if (swapBusy.current) return
+    const firstCheck = swapLost.current.some(a => !a.checked)
+    if (swapLost.current.length && !(await recheckLostSwaps())) return
+    if (!firstCheck) setSwapNote(null)
     setSwapDone(false)
     setSwapTarget(entry)
     setSwapSearch('')
@@ -1554,30 +1554,38 @@ function DutyTab({ lang }) {
   }
 
   function closeSwap() {
-    if (swapping) return
+    if (swapBusy.current) return
     setSwapModalVisible(false)
-    if (swapLost.current) recheckLostSwap()
+    if (swapLost.current.some(a => !a.checked)) recheckLostSwaps()
   }
 
-  async function recheckLostSwap() {
-    if (!swapStart()) return
-    await settleLostSwap()
-    swapEnd()
+  // True when no lost swap is in the roster, so another swap may start.
+  async function recheckLostSwaps() {
+    if (!swapStart()) return false
+    try { return await settleLostSwaps() } finally { swapEnd() }
   }
 
-  // A swap whose answer was lost: ask the roster. True when it is not there, so another swap may start.
-  async function settleLostSwap() {
-    const lost = swapLost.current
-    const rows = await reloadEntries(lost.date)
-    if (!rows) {
-      setSwapNote({ text: t('adminSwapUnchecked', lang).replace('{old}', () => lost.oldName).replace('{new}', () => lost.newName), tone: 'bad', recheck: true })
+  const savedLostSwap = rows => [...swapLost.current].reverse().find(a => rows.find(row => row.id === a.entryId)?.name === a.newName)
+
+  async function settleLostSwaps() {
+    const last = swapLost.current[swapLost.current.length - 1]
+    setSwapNote({ busy: t('adminSwapChecking', lang) })
+    scrollRef.current?.scrollTo?.({ y: 0, animated: true })
+    const days = [...new Set(swapLost.current.map(a => a.date))]
+    const reads = await Promise.all(days.map(day => reloadEntries(day)))
+    const rows = reads.flatMap(list => list ?? [])
+    const saved = savedLostSwap(rows)
+    if (saved) {
+      await finishSwap(saved)
       return false
     }
-    if (rows.find(r => r.id === lost.entryId)?.name === lost.newName) {
-      await finishSwap(lost)
+    if (reads.includes(null)) {
+      setSwapNote({ text: t('adminSwapUnchecked', lang).replace('{old}', () => last.oldName).replace('{new}', () => last.newName).replace('{date}', last.date), tone: 'bad', recheck: true })
       return false
     }
-    setSwapNote(null)
+    swapLost.current.forEach(a => { a.checked = true })
+    const listed = rows.find(row => row.id === last.entryId)?.name ?? last.oldName
+    setSwapNote({ text: t('adminSwapNotSaved', lang).replace('{name}', () => listed).replace('{date}', last.date), tone: 'bad' })
     return true
   }
 
@@ -1595,6 +1603,7 @@ function DutyTab({ lang }) {
 
   // The rows as read from the server, or null when the read failed.
   async function readEntries(day) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return []
     const { data, error } = await withTimeout(supabase
       .from('duty_list')
       .select('id, duty_date, name, address, phone, region, open_from, open_until')
@@ -1606,7 +1615,7 @@ function DutyTab({ lang }) {
   async function reloadEntries(day, saved) {
     const rows = await readEntries(day)
     if (swapDateNow.current === day) {
-      if (rows) setDutyEntries(rows)
+      if (rows) { setDutyEntries(rows); setEntriesError(false) }
       else if (saved) setDutyEntries(list => list.map(e => (e.id === saved.id ? { ...e, ...saved } : e)))
     }
     return rows
@@ -1614,25 +1623,29 @@ function DutyTab({ lang }) {
 
   async function sendSwapPush() {
     const send = () => withTimeout(invokeAdminPush({ kind: 'duty_swap', request_id: swapJob.current.requestId, duty_list_id: swapJob.current.entryId, test: swapJob.current.test }), SWAP_PUSH_WAIT_MS, { code: 'network' })
-    setSwapNote({ sending: true })
+    setSwapNote({ busy: t('adminSwapPushSending', lang) })
     let res = await send()
     if (SWAP_PUSH_UNSENT.includes(swapPushPrevious(res))) {
       swapJob.current.requestId = newUuid()
+      swapJob.current.unsure = false
       res = await send()
     }
-    setSwapNote({ ...swapPushNote(res, lang), test: swapJob.current.test })
+    if (SWAP_PUSH_UNSURE.includes(res.code)) swapJob.current.unsure = true
+    setSwapNote({ ...swapPushNote(res, lang, swapJob.current.unsure), test: swapJob.current.test })
   }
 
   async function retrySwapPush() {
     if (!swapJob.current || !swapStart()) return
-    await sendSwapPush()
-    swapEnd()
+    try { await sendSwapPush() } finally { swapEnd() }
   }
 
   // The swap is in the roster: show it, then tell people.
-  async function finishSwap({ entryId, oldName, newName, date: day, coordsMissing, row }) {
-    if (swapLost.current?.entryId === entryId) swapLost.current = null
-    swapJob.current = { entryId, requestId: newUuid(), test: swapTest }
+  async function finishSwap(done) {
+    const { entryId, oldName, newName, date: day, coordsMissing, row, test } = done
+    // A lost swap of the same entry asked for after this one may still land, so it stays on the list.
+    const at = swapLost.current.indexOf(done)
+    swapLost.current = swapLost.current.filter((a, i) => a.entryId !== entryId || (at >= 0 && i > at))
+    swapJob.current = { entryId, requestId: newUuid(), test, unsure: false }
     setSwapModalVisible(false)
     setSwapDone({
       text: t('adminSwapSuccess', lang).replace('{old}', () => oldName).replace('{new}', () => newName).replace('{date}', day),
@@ -1645,9 +1658,7 @@ function DutyTab({ lang }) {
   async function confirmSwap() {
     if (!swapSelectedName || !swapTarget || !swapStart()) return
     setSwapError(null)
-    const failed = await saveSwap()
-    if (failed) setSwapError(failed)
-    swapEnd()
+    try { setSwapError(await saveSwap()) } finally { swapEnd() }
   }
 
   // The message to show in the sheet, or null when the swap is saved.
@@ -1655,36 +1666,35 @@ function DutyTab({ lang }) {
     const asked = {
       entryId: swapTarget.id, oldName: swapTarget.name, newName: swapSelectedName, date: swapTarget.duty_date,
       coordsMissing: swapCandidates.find(c => c.name === swapSelectedName)?.has_coords === false,
+      test: swapTest,
     }
+    const abort = new AbortController()
     const { data, error } = await withTimeout(
-      supabase.rpc('admin_swap_duty', { p_duty_list_id: asked.entryId, p_new_name: asked.newName }),
-      SWAP_SAVE_WAIT_MS, { data: null, error: { message: 'timeout' } })
+      supabase.rpc('admin_swap_duty', { p_duty_list_id: asked.entryId, p_new_name: asked.newName }).abortSignal(abort.signal),
+      SWAP_SAVE_WAIT_MS, { data: null, error: { message: 'timeout' } }, () => abort.abort())
     if (!error && data?.ok === true) {
       await finishSwap({
-        entryId: asked.entryId, oldName: data.old_name ?? asked.oldName, newName: data.row?.name ?? asked.newName,
+        ...asked, oldName: data.old_name ?? asked.oldName, newName: data.row?.name ?? asked.newName,
         date: data.row?.duty_date ?? asked.date, coordsMissing: data.coords_missing, row: data.row,
       })
       return null
     }
-    // An error with no code is a lost answer: the swap may have saved. The roster decides; if it can't be read, a second
-    // Confirm that answers same_pharmacy does. admin-push still checks that the swap was this admin's.
-    const lost = !!error && !error.code
-    const before = swapLost.current
-    let saved = data?.error === 'same_pharmacy' && before?.entryId === asked.entryId && before.newName === asked.newName
-    let rows = null
-    if (lost) {
-      swapLost.current = asked
-      rows = await reloadEntries(asked.date)
-      saved = rows?.find(r => r.id === asked.entryId)?.name === asked.newName
+    // An error with no code is a lost answer: the swap may have saved. The roster decides; if it doesn't show it (yet), a
+    // second Confirm that answers same_pharmacy does. admin-push still checks that the swap was this admin's.
+    if (error && !error.code) {
+      swapLost.current.push(asked)
+      const saved = savedLostSwap(await reloadEntries(asked.date) ?? [])
+      if (!saved) return t('adminSwapUnconfirmed', lang)
+      await finishSwap(saved)
+      return null
     }
-    if (saved) {
+    if (data?.error === 'same_pharmacy' && swapLost.current.some(a => a.entryId === asked.entryId && a.newName === asked.newName)) {
       await finishSwap(asked)
       return null
     }
     const code = error ? (error.code === '42501' ? 'not_admin' : null) : data?.error
-    const key = lost && !rows ? 'adminSwapUnconfirmed' : SWAP_ERROR_KEYS[code]
-    if (key) return t(key, lang)
-    const detail = error ? (error.message || error.code || 'network') : (code ?? 'unknown')
+    if (SWAP_ERROR_KEYS[code]) return t(SWAP_ERROR_KEYS[code], lang)
+    const detail = error ? (error.message || error.code) : (code ?? 'unknown')
     return t('adminSwapErrGeneric', lang).replace('{error}', () => String(detail).slice(0, 120))
   }
 
@@ -1707,10 +1717,10 @@ function DutyTab({ lang }) {
             </View>
           )}
           {swapDone && swapDone.warn && <Text style={[typeScale.small, { color: colors.dangerInkOnPage, marginBottom: 8 }]}>{swapDone.warn}</Text>}
-          {swapNote?.sending && (
+          {swapNote?.busy && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <ActivityIndicator color={colors.primary} />
-              <Text style={[typeScale.small, { color: colors.textPrimary }]}>{t('adminSwapPushSending', lang)}</Text>
+              <Text style={[typeScale.small, { color: colors.textPrimary }]}>{swapNote.busy}</Text>
             </View>
           )}
           {swapNote?.text && (
@@ -1728,7 +1738,7 @@ function DutyTab({ lang }) {
                 </View>
               )}
               {swapNote.recheck && (
-                <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, minHeight: TAP, justifyContent: 'center' }]} onPress={recheckLostSwap} disabled={swapping} accessibilityRole="button">
+                <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, minHeight: TAP, justifyContent: 'center' }]} onPress={recheckLostSwaps} disabled={swapping} accessibilityRole="button" accessibilityState={{ disabled: swapping, busy: swapping }}>
                   <Text style={[s.ghostBtnText, { color: colors.primaryDark }]}>{t('adminSwapRetry', lang)}</Text>
                 </TouchableOpacity>
               )}
@@ -1738,6 +1748,15 @@ function DutyTab({ lang }) {
 
         {loadingEntries
           ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 12 }} />
+          : entriesError
+          ? (
+            <View style={{ marginBottom: 12 }}>
+              <Text style={[typeScale.small, { color: colors.dangerInkOnPage }]}>Couldn't load the duty list. Check the date and your connection.</Text>
+              <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, minHeight: TAP, justifyContent: 'center' }]} onPress={() => setEntriesTry(n => n + 1)} accessibilityRole="button">
+                <Text style={[s.ghostBtnText, { color: colors.primaryDark }]}>{t('adminSwapRetry', lang)}</Text>
+              </TouchableOpacity>
+            </View>
+          )
           : dutyEntries.length === 0
           ? <Text style={s.empty}>No duty entries for this date.</Text>
           : dutyEntries.map(entry => (
@@ -1831,6 +1850,7 @@ function DutyTab({ lang }) {
                 <Text style={s.swapFromLabel}>{`Replacing · ${swapTarget.duty_date}`}</Text>
                 <Text style={s.swapFromName} numberOfLines={2}>{swapTarget.name}</Text>
                 {swapSelectedName && <Text style={s.swapFromName} numberOfLines={2}>{`→ ${swapSelectedName}`}</Text>}
+                <Text style={[typeScale.small, { marginTop: 4, color: swapTest ? colors.textPrimary : colors.dangerInk, fontFamily: 'Inter_600SemiBold' }]}>{t(swapTest ? 'adminPushTestOnHint' : 'adminPushTestOffHint', lang)}</Text>
               </View>
             )}
 
