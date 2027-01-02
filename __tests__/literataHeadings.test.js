@@ -284,6 +284,8 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'eateryQuizResultTitle', 'eateryQuizSidesTitle', 'eateryOptRemoveTitle', 'eateryOptFreeTitle', 'eateryOptExtraTitle',
     'eateryHandoffTitle', 'eateryListEmpty', 'eateryBasketEmpty', 'eateryListTitle', 'eateryBasketTitle', 'eateryOsTitle',
     'medIntroTitle', 'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle', 'drawTitle',
+    // The History question card. The sheet titles come through questionSheet.js, which the scan above cannot see.
+    'checkinQCloseAsk', 'checkinQHere', 'checkinQHave', 'checkinQRight', 'checkinQRightDraw', 'checkinQWrong', 'checkinQTimeUp', 'checkinQLeft',
     ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
   ]
   const used = headings.flatMap(h => [...h.text.matchAll(/\bt\('(\w+)'/g)].map(m => m[1]))
@@ -294,7 +296,8 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     for (const key of keys) {
       const text = t(key, lang)
       expect([key, text]).not.toEqual([key, key])
-      for (const ch of text) if (ch !== ' ' && !points.has(ch.codePointAt(0))) missing.push(`${lang} ${key} ${ch}`)
+      // Colour emoji are never in a text font: the phone draws them from its own.
+      for (const ch of text) if (ch !== ' ' && !/\p{Emoji_Presentation}/u.test(ch) && !points.has(ch.codePointAt(0))) missing.push(`${lang} ${key} ${ch}`)
     }
   }
   // District names printed raw, and the region header's "name · count".

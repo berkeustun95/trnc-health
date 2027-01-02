@@ -13,6 +13,8 @@ import { metresBetween } from '../../constants/walkingRoutes'
 import { loadCheckinPrefs, acceptNotice, checkIn, precheck, CHECKIN_ACCURACY_M } from '../../utils/checkins'
 import { useDisplayNameCheck, displayNameSaveError, NameFeedback } from '../DisplayNameCheck'
 import { Button, BottomSheet } from '../ui'
+import useCheckinQuestion from './question/useCheckinQuestion'
+import { questionSheetProps } from './question/questionSheet'
 import { colors, type, radii } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 
@@ -145,11 +147,16 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
   )
 }
 
-export default function CheckinAction({ place, session, lang, onRequireAccount, onCheckedIn, style }) {
+// `questionBlocked`: the host has a Modal of its own open, so the history question must not open over it.
+export default function CheckinAction({ place, session, lang, onRequireAccount, onCheckedIn, questionBlocked = false, style }) {
   const uid = session?.user?.id
   const [phase, setPhase] = useState('idle')        // idle | working | done
   const [outcome, setOutcome] = useState(null)      // { code, already, metres }
   const [notice, setNotice] = useState(null)        // prefs while the sheet is open
+  const question = useCheckinQuestion({ session, lang, blocked: !!notice || questionBlocked === true })
+  const placeId = useRef(place.id)
+  placeId.current = place.id
+  useEffect(() => () => question.cancel(), [place.id])
 
   async function run() {
     setPhase('working'); setOutcome(null)
@@ -168,10 +175,12 @@ export default function CheckinAction({ place, session, lang, onRequireAccount, 
     if (!res.ok) { setPhase('idle'); setOutcome({ code: res.code }); return }
     setPhase('done'); setOutcome({ code: 'DONE', already: res.already })
     onCheckedIn?.()
+    if (placeId.current === place.id) question.ask(res.id)
   }
 
   async function press() {
     if (onRequireAccount?.('checkinGuestGate')) return
+    question.cancel()
     setPhase('working'); setOutcome(null)
     const { prefs, code } = await loadCheckinPrefs(supabase, uid)
     if (!prefs) { setPhase('idle'); setOutcome({ code }); return }
@@ -187,6 +196,9 @@ export default function CheckinAction({ place, session, lang, onRequireAccount, 
       <CheckinNoticeSheet visible={!!notice} uid={uid} currentName={notice?.display_name} lang={lang}
         onClose={() => setNotice(null)}
         onAccepted={() => { setNotice(null); run() }} />
+      {question.phase !== 'hidden' && (
+        <BottomSheet visible={question.open === true} {...questionSheetProps(question, lang, question.cancel)} />
+      )}
     </View>
   )
 }

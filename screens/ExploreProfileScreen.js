@@ -399,7 +399,7 @@ export default function ExploreProfileScreen({ place, lang, session, onBack, onR
             <>
               {hasCoords && (
                 <CheckinAction place={place} session={session} lang={lang} onRequireAccount={onRequireAccount}
-                  onCheckedIn={() => setCheckinTick(n => n + 1)} style={r.section} />
+                  onCheckedIn={() => setCheckinTick(n => n + 1)} questionBlocked={claimOpen === true} style={r.section} />
               )}
               <PlaceCheckins placeId={place.id} session={session} lang={lang} onRequireAccount={onRequireAccount}
                 refreshKey={checkinTick} style={r.section} />

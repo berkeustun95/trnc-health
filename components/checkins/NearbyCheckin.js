@@ -3,7 +3,7 @@
 // check-in on the one you are at. Google is called ONLY on this tap, never while browsing.
 // The rules are the server's (20261092 check_in, 20261093 check_in_google); the distance shown
 // and the pre-check are UX only. "Not here?" hands the fix to the add-place form.
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
@@ -14,6 +14,8 @@ import { bestFix, Outcome, CheckinNoticeSheet } from './CheckinAction'
 import GoogleMapsAttribution from './GoogleMapsAttribution'
 import { CATEGORY_LABEL_KEY, GROUP_META, categoryToGroup } from '../../constants/exploreCategories'
 import { Button, BottomSheet, CategoryIcon } from '../ui'
+import useCheckinQuestion from './question/useCheckinQuestion'
+import { questionSheetProps } from './question/questionSheet'
 import { colors, type, radii, press } from '../../constants/theme'
 import { t, LANG_CODES } from '../../constants/i18n'
 
@@ -42,7 +44,7 @@ function PlaceRow({ title, subtitle, icon, category, state, onPress, lang }) {
   )
 }
 
-function NearbySheet({ visible, lang, onClose, onCheckedIn, onAddPlace }) {
+function NearbySheet({ visible, session, lang, onClose, onCheckedIn, onAddPlace }) {
   const [phase, setPhase] = useState('idle')     // idle | locating | list | error
   const [errCode, setErrCode] = useState(null)
   const [fix, setFix] = useState(null)
@@ -50,6 +52,9 @@ function NearbySheet({ visible, lang, onClose, onCheckedIn, onAddPlace }) {
   const [google, setGoogle] = useState([])
   const [googleFailed, setGoogleFailed] = useState(false)
   const [states, setStates] = useState({})       // key → { busy, code, already, metres }
+  // Once a question is up it takes over this sheet: never a second Modal.
+  const question = useCheckinQuestion({ session, lang, blocked: visible !== true })
+  const lastTap = useRef(0)   // moves on with each check-in and each close, so only the latest one may ask
 
   async function locate() {
     setPhase('locating'); setErrCode(null); setStates({})
@@ -64,21 +69,33 @@ function NearbySheet({ visible, lang, onClose, onCheckedIn, onAddPlace }) {
   }
 
   // Opening the sheet starts the fix; closing resets so the next tap measures afresh.
-  useEffect(() => { if (visible === true && phase === 'idle') locate() }, [visible])
+  // The question is reset on every open: a late locate() can leave the phase off idle with an old card behind it.
+  useEffect(() => {
+    if (visible !== true) return
+    question.reset()
+    if (phase === 'idle') locate()
+  }, [visible])
 
-  function close() { setPhase('idle'); onClose() }
+  function close() { lastTap.current += 1; question.cancel(); setPhase('idle'); onClose() }
+  // A check-in or a state reply still on its way must not turn a sheet that is sliding away into a question.
+  function closeStarted() { lastTap.current += 1; question.sheetClosing() }
 
-  async function go(key, run) {
+  async function go(key, run, askAfter) {
+    const tap = ++lastTap.current
+    question.cancel()
     setStates(st => ({ ...st, [key]: { busy: true } }))
     const res = await run()
     setStates(st => ({ ...st, [key]: res.ok ? { code: 'DONE', already: res.already } : res }))
-    if (res.ok) { onCheckedIn?.(); notifyCheckinsChanged() }
+    if (res.ok) {
+      onCheckedIn?.(); notifyCheckinsChanged()
+      if (askAfter && tap === lastTap.current) question.ask(res.id)
+    }
   }
 
   function checkAda(p) {
     const pre = precheck(p, fix)
     if (pre) { setStates(st => ({ ...st, [p.id]: { code: pre, metres: pre === 'TOO_FAR' ? p.metres : null } })); return }
-    go(p.id, () => checkIn(supabase, p.id, fix))
+    go(p.id, () => checkIn(supabase, p.id, fix), true)
   }
 
   function checkGoogle(p) {
@@ -90,8 +107,13 @@ function NearbySheet({ visible, lang, onClose, onCheckedIn, onAddPlace }) {
   const metres = n => t('checkinMetres', lang).replace('{n}', String(n))
   const empty = phase === 'list' && ada.length === 0 && google.length === 0
 
+  // Kept while the sheet slides away, so closing never flashes the list.
+  if (question.phase !== 'hidden') {
+    return <BottomSheet visible={visible === true} {...questionSheetProps(question, lang, close)} />
+  }
+
   return (
-    <BottomSheet visible={visible === true} onClose={close} title={t('checkinNearbyTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible === true} onClose={close} onCloseStart={closeStarted} title={t('checkinNearbyTitle', lang)} lang={lang}>
       {phase === 'locating' || phase === 'idle' ? (
         <View style={s.center}>
           <ActivityIndicator color={colors.primary} />
@@ -172,7 +194,7 @@ export default function NearbyCheckin({ session, lang, onRequireAccount, onCheck
       {!!errCode && <Outcome code={errCode} lang={lang} />}
       <CheckinNoticeSheet visible={!!notice} uid={uid} currentName={notice?.display_name} lang={lang}
         onClose={() => setNotice(null)} onAccepted={() => { setNotice(null); setOpen(true) }} />
-      <NearbySheet visible={open} lang={lang} onClose={() => setOpen(false)}
+      <NearbySheet visible={open} session={session} lang={lang} onClose={() => setOpen(false)}
         onCheckedIn={onCheckedIn} onAddPlace={onAddPlace} />
     </View>
   )
