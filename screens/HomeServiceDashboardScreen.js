@@ -281,8 +281,9 @@ export default function HomeServiceDashboardScreen({ session, lang = 'English' }
           <TouchableOpacity
             style={[s.saveBtn, { backgroundColor: colors.dangerLight, marginTop: 12 }]}
             onPress={async () => {
+              const userId = session?.user?.id
               const { error: err } = await supabase.rpc('delete_own_account')
-              if (!err) { await clearBook(); await supabase.auth.signOut() }
+              if (!err) { await clearBook(userId); await supabase.auth.signOut() }
             }}
           >
             <Text style={[s.saveBtnText, { color: colors.danger }]}>Delete Account</Text>

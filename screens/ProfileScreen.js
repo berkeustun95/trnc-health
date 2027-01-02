@@ -739,6 +739,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       const apple = await revokeApple()
       if (apple?.reason === 'no_token') await revokeAppleWithPrompt()
     }
+    const userId = session?.user?.id
     const { error } = await supabase.rpc('delete_own_account')
     if (error) {
       setDeleteError(error.message)
@@ -746,7 +747,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       return
     }
     await clearLocalEventDrafts(session?.user?.id)   // this phone's copies of the account's event drafts
-    await clearBook()   // delivery addresses live on this phone only; gone with the account (not on sign-out)
+    await clearBook(userId)   // delivery addresses live on this phone only; gone with the account (not on sign-out)
     // Safety sign-out: the account was just deleted, so end it on every device.
     await signOutEverywhere({ clearToken: false })
   }

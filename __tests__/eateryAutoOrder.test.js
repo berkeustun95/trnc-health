@@ -203,7 +203,7 @@ describe('a second order the server did not create (unconfirmed_open without a c
     const screen = src('screens/EateryPartnerScreen.js')
     expect(screen).toContain("const plainOrder = () => supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))")
     const stop = screen.indexOf('if (autoOrderBlocked(own, data,')
-    const again = screen.indexOf('if (autoOrderUnplaced(own, data)) ({ data, error } = await plainOrder())', stop)
+    const again = screen.indexOf('if (autoOrderUnplaced(own, data)) ({ data, error } = stillSender() ? await plainOrder() : { data: null, error: null })', stop)
     expect(again).toBeGreaterThan(stop)
     const failed = screen.indexOf('if (error || !data) kind = orderErrorKind(error)', again)
     expect(failed).toBeGreaterThan(again)
@@ -211,7 +211,7 @@ describe('a second order the server did not create (unconfirmed_open without a c
   })
   test('that plain call failing is not a lost automatic order: the automatic call had answered', () => {
     const screen = src('screens/EateryPartnerScreen.js')
-    expect(screen.indexOf('answered = true')).toBeLessThan(screen.indexOf('await plainOrder())'))
+    expect(screen.indexOf('answered = true')).toBeLessThan(screen.indexOf('stillSender() ? await plainOrder()'))
     expect(screen).toContain("} catch { kind = own && !answered ? 'lost' : 'generic' }")
   })
 })

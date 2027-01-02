@@ -5,7 +5,7 @@ import { ADDRESS_NAME_MAX, addressKind, oneLine, shortAddress, canAddMore, ADDRE
 import { colors, font, type, radii, space, press, TAP } from '../constants/theme'
 import { BottomSheet, Button, IconButton } from './ui'
 
-// "Teslimat adresi": the saved addresses of this phone (utils/eateryAddress.js) in a bottom sheet. Tapping a row chooses it; the pencil
+// "Teslimat adresi": the account's saved addresses on this phone (utils/eateryAddress.js) in a bottom sheet. Tapping a row chooses it; the pencil
 // edits it. Rows carry icons, never map thumbnails (only the selected card in Sepetim has a map). Defined outside the screen: re-renders.
 // book: { items, lastUsedId } as loaded when the sheet opened; selectedId: the entry the card shows.
 
