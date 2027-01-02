@@ -18,6 +18,13 @@ jest.mock('../components/ui', () => ({
   Button: require('../components/ui/Button').default, BottomSheet: require('../components/ui/BottomSheet').default,
   CategoryIcon: () => null, Card: () => null, ConfirmDialog: () => null,
 }))
+const mockAwake = { on: new Set(), log: [], missing: false }
+jest.mock('expo', () => ({
+  requireOptionalNativeModule: name => (name !== 'ExpoKeepAwake' || mockAwake.missing ? null : {
+    activate: async tag => { mockAwake.on.add(tag); mockAwake.log.push('on') },
+    deactivate: async tag => { mockAwake.on.delete(tag); mockAwake.log.push('off') },
+  }),
+}))
 jest.mock('../components/ui/haptics', () => ({ haptic: () => {} }))
 jest.mock('../components/checkins/question/focus', () => ({ focusOn: () => () => {} }))
 const mockRpc = jest.fn()
@@ -50,7 +57,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react-native'
 import CheckinAction from '../components/checkins/CheckinAction'
 import NearbyCheckin from '../components/checkins/NearbyCheckin'
 import { noteAppWindow } from '../utils/appWindow'
-import { t, tCount } from '../constants/i18n'
+import { t, tCount, LANGUAGES } from '../constants/i18n'
 
 const L = 'Turkish'
 const SESSION = { user: { id: 'u1' } }
@@ -81,6 +88,7 @@ beforeEach(async () => {
   jest.useFakeTimers()
   Object.assign(mockFlags, { questions: true, draw: true })
   listeners = new Set(); mockId = 0
+  mockAwake.on.clear(); mockAwake.log = []; mockAwake.missing = false
   AppState.currentState = 'active'
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_, f) => { listeners.add(f); return { remove: () => listeners.delete(f) } })
   jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false)
@@ -387,7 +395,84 @@ test('the offer is headed and announced', async () => {
   await run('nearby')
   expect(has('checkinQHave')).toBeTruthy()
   expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(
-    `${t('checkinQHere', L)} ${t('checkinQHave', L)}. ${tCount('checkinQHow', 20, L)}`)
+    `${t('checkinQHere', L)} ${t('checkinQHave', L)}. ${tCount('checkinQHow', 20, L)} ${t('checkinQLeave', L)}`)
+})
+
+test('the leaving warning is on the first card, while it loads and while the clock runs', async () => {
+  const wait = deferred()
+  answers.question_start = () => wait.promise
+  await run('place')
+  expect(has('checkinQLeave')).toBeTruthy()
+  await press(t('checkinQStart', L))
+  expect(has('checkinQLoading')).toBeTruthy()
+  expect(has('checkinQLeave')).toBeTruthy()
+  await act(async () => wait.resolve(ok(Q)))
+  await flush()
+  expect(has('checkinQLook')).toBeTruthy()
+})
+
+test('the warning says the same on both cards in all nine languages', () => {
+  const langs = LANGUAGES.map(l => l.key)
+  expect(new Set(langs.map(l => t('checkinQLeave', l))).size).toBe(9)
+  for (const lang of langs) {
+    expect(t('checkinQLook', lang).endsWith(`. ${t('checkinQLeave', lang)}`)).toBe(true)
+    expect(t('checkinQLeave', lang).length).toBeGreaterThan(20)
+  }
+})
+
+describe('the screen stays on only while the question runs', () => {
+  const awake = () => mockAwake.on.size === 1
+
+  test('off on the first card, on from Start', async () => {
+    const wait = deferred()
+    answers.question_start = () => wait.promise
+    await run('place')
+    expect(mockAwake.log).toEqual([])
+    await press(t('checkinQStart', L))
+    expect(awake()).toBe(true)
+    await act(async () => wait.resolve(ok(Q)))
+    await flush()
+    expect(mockAwake.log).toEqual(['on'])
+  })
+
+  test('still on behind the close confirm', async () => {
+    await toQuestion()
+    await x()
+    expect(has('checkinQCloseYes')).toBeTruthy()
+    expect(awake()).toBe(true)
+  })
+
+  test.each([
+    ['an answer', () => press('Red')],
+    ['time up', () => flush(21000)],
+    ['confirming Close', async () => { await x(); await press(t('checkinQCloseYes', L)) }],
+    ['leaving the app', () => emit('background')],
+    ['the screen going away', () => screen.unmount()],
+  ])('released by %s', async (_, end) => {
+    await toQuestion()
+    expect(awake()).toBe(true)
+    await end()
+    await flush()
+    expect(mockAwake.log).toEqual(['on', 'off'])
+  })
+
+  test('released by a failed start, on again for the retry', async () => {
+    answers.question_start = lost
+    await toQuestion()
+    await flush(20000)
+    expect(has('checkinQNoSignal')).toBeTruthy()
+    expect(awake()).toBe(false)
+    answers.question_start = () => ok(Q)
+    await press(t('uiRetry', L))
+    expect(awake()).toBe(true)
+  })
+
+  test('a build without the native part still runs the question', async () => {
+    mockAwake.missing = true
+    await toQuestion()
+    expect(screen.getByText(Q.question)).toBeTruthy()
+    expect(mockAwake.log).toEqual([])
+  })
 })
 
 test('inactive never closes; background closes once', async () => {

@@ -11,6 +11,7 @@ import { loadDrawStatus } from '../../../utils/checkinDraw'
 import { withTimeout } from '../../../utils/withTimeout'
 import { getAppWindow, subscribeAppWindow, windowKind, becameSmallWindow } from '../../../utils/appWindow'
 import useLeftApp from '../../../utils/useLeftApp'
+import useKeepAwake from '../../../utils/useKeepAwake'
 
 // A window passes through odd sizes while it folds or animates.
 export const SMALL_WINDOW_SETTLE_MS = 400
@@ -278,6 +279,8 @@ export default function useCheckinQuestion({ session, lang, blocked = false }) {
 
   const running = view.open && isRunning(view.phase)
   useLeftApp(running, leave)
+  // The phone's own screen timer would otherwise close the question: a dark screen counts as leaving.
+  useKeepAwake(running, 'checkin-question')
 
   // A split or floating window during a question is the same as leaving the app.
   useEffect(() => {

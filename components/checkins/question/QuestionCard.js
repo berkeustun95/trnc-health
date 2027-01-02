@@ -19,7 +19,7 @@ export const wonTickets = q => CHECKIN_DRAW && q.result === 'right' && q.tickets
 // One line per phase, for the screen reader; literal t() calls so the i18n coverage scan sees every key.
 function spoken(q, lang) {
   switch (q.phase) {
-    case 'offer': return `${t('checkinQHere', lang)} ${t('checkinQHave', lang)}. ${howLine(q, lang)}`
+    case 'offer': return `${t('checkinQHere', lang)} ${t('checkinQHave', lang)}. ${howLine(q, lang)} ${t('checkinQLeave', lang)}`
     case 'tried': return t('checkinQTried', lang)
     case 'starting': return t('checkinQLoading', lang)
     case 'startFailed': return errorLine(q, lang)
@@ -122,11 +122,19 @@ export default function QuestionCard({ q, lang, onClose }) {
       </>}>
         <Line text={t('checkinQHave', lang)} header />
         <Line text={howLine(q, lang)} />
+        <Text style={s.look}>{t('checkinQLeave', lang)}</Text>
       </Body>
     )
   }
 
-  if (phase === 'starting') return <Body><Waiting text={t('checkinQLoading', lang)} /></Body>
+  if (phase === 'starting') {
+    return (
+      <Body>
+        <Waiting text={t('checkinQLoading', lang)} />
+        <Text style={s.look}>{t('checkinQLeave', lang)}</Text>
+      </Body>
+    )
+  }
 
   if (phase === 'startFailed') {
     return (
