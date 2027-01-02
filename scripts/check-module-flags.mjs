@@ -328,6 +328,8 @@ const EXPECTED_SCALARS = {
   HOME_LANDMARK_LIVE:    true,
   // Check-ins weekly draw screens: dev + ADA Preview only.
   CHECKIN_DRAW_LIVE:     false,
+  // Check-ins history questions admin tool: dev + ADA Preview only.
+  CHECKIN_QUESTIONS_LIVE: false,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,
