@@ -130,9 +130,9 @@ describe('call sites', () => {
   const screen = src('screens/EateryPartnerScreen.js')
   test('each order RPC is called once, only with its own argument builder', () => {
     expect(screen.split("rpc('create_eatery_order'").length - 1).toBe(1)
-    expect(screen).toContain("supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))")
+    expect(screen).toContain("sendAs(userId, supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode)))")
     expect(screen.split("rpc('place_eatery_order'").length - 1).toBe(1)
-    expect(screen).toContain("supabase.rpc('place_eatery_order', placeOrderArgs(")
+    expect(screen).toContain("await sendAs(userId, supabase.rpc('place_eatery_order', placeOrderArgs(")
   })
   test('who gets the automatic path, and the column is loaded', () => {
     expect(screen).toContain('const autoOrder = whatsappOrdering && !isGuest(session) && partner.auto_order_enabled === true')
@@ -201,7 +201,7 @@ describe('a second order the server did not create (unconfirmed_open without a c
   })
   test('the screen then places the plain order, after the stop, and reads that answer like the WhatsApp path', () => {
     const screen = src('screens/EateryPartnerScreen.js')
-    expect(screen).toContain("const plainOrder = () => supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))")
+    expect(screen).toContain("const plainOrder = () => sendAs(userId, supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode)))")
     const stop = screen.indexOf('if (autoOrderBlocked(own, data,')
     const again = screen.indexOf('if (autoOrderUnplaced(own, data)) ({ data, error } = stillSender() ? await plainOrder() : { data: null, error: null })', stop)
     expect(again).toBeGreaterThan(stop)
