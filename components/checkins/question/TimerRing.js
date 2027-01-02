@@ -1,5 +1,5 @@
 // The countdown ring: two half circles, each turned behind a half-width clip, on one native-driven timing.
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { View, Text, Animated, Easing, StyleSheet } from 'react-native'
 import { colors, type } from '../../../constants/theme'
 import { tCount, localDigits } from '../../../constants/i18n'
@@ -36,8 +36,10 @@ export default function TimerRing({ running, deadline, total, left, lang }) {
   useEffect(() => { if (reduce) part.setValue(Math.min(1, left / total)) }, [reduce, left, total])
 
   const color = left <= 5 ? colors.dangerInk : colors.primary
-  const first = part.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '180deg', '180deg'] })
-  const second = part.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '0deg', '180deg'] })
+  const [first, second] = useMemo(() => [
+    part.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '180deg', '180deg'] }),
+    part.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '0deg', '180deg'] }),
+  ], [part])
   return (
     <View style={s.box} accessible accessibilityLabel={tCount('checkinQSecondsLeft', left, lang)}>
       <View style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

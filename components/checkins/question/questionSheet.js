@@ -16,9 +16,12 @@ function title(q, lang) {
 
 export function questionSheetProps(q, lang, onClose) {
   const running = q.open && isRunning(q.phase)
+  // An answer on its way: a stray swipe or outside tap would lose it, but the X and back are meant, so no confirm.
+  const answering = q.open && (q.phase === 'sending' || q.phase === 'sendFailed')
   return {
-    onClose, lang, title: title(q, lang), adaHeading: true,
-    locked: running, onLockedClose: q.askClose, onBackFirst: q.back, onCloseStart: q.sheetClosing,
+    onClose, lang, title: title(q, lang), titleMaxScale: 1.3, adaHeading: true,
+    locked: running || answering, onLockedClose: answering ? onClose : q.askClose,
+    onBackFirst: answering ? () => { onClose(); return true } : q.back, onCloseStart: q.sheetClosing,
     overlay: running && q.confirm ? <CloseConfirm lang={lang} onKeep={q.keepGoing} onClose={q.confirmClose} /> : null,
     overlayModal: true,
     children: <QuestionCard q={q} lang={lang} onClose={onClose} />,

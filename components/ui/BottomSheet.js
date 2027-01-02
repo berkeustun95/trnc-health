@@ -28,7 +28,8 @@ import IconButton from './IconButton'
 // `adaHeading`: the title is one of ADA's own headings (never a name or partner text).
 // `locked`: opt-in. While true the backdrop, the X (shown dimmed), the drag and Android back do nothing (a decision is running and must not be walked away
 // from). A sheet that becomes locked while it is being dragged, or is let go while locked, springs back to its place.
-// `onLockedClose`: opt-in. While locked the X stays live and calls this instead; the sheet never closes itself.
+// `onLockedClose`: opt-in. While locked the X stays live and calls this instead; the sheet never closes itself. The
+// backdrop then does nothing, so the screen reader is not offered it.
 // `onCloseStart`: opt-in. Called once when the X, backdrop, drag or back starts the slide-out (`onClose` comes after it).
 // `overlayModal`: opt-in. While there is an `overlay`, the sheet and backdrop are hidden from the screen reader.
 export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false, locked = false, titleLabel, titleMaxScale, adaHeading = false, onLockedClose, overlayModal = false, onCloseStart }) {
@@ -112,11 +113,14 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   const behind = overlayModal
     ? { accessibilityElementsHidden: covered, importantForAccessibility: covered ? 'no-hide-descendants' : 'auto' }
     : null
+  const deadBackdrop = locked === true && onLockedClose
+    ? { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' }
+    : null
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => { if (onBackFirst?.()) return; requestClose() }}>
       <Animated.View ref={rootRef} collapsable={false} onLayout={lifting ? () => setLayoutTick(n => n + 1) : undefined} style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]} {...behind}>
         <Pressable style={StyleSheet.absoluteFill} onPress={requestClose}
-          accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} />
+          accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} {...deadBackdrop} />
       </Animated.View>
       <Animated.View
         style={[s.sheet, { maxHeight: lift > 0 ? Math.min(winH * maxHeight, winH - lift - insets.top - 8) : winH * maxHeight,

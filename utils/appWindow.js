@@ -21,8 +21,9 @@ export const useAppWindow = () => useSyncExternalStore(subscribeAppWindow, getAp
 
 // Measured, dp: full screen 384x853 (384x779 without the bars = 0.91 of the height), split 384x412, pop-up 326x418 of
 // 384x853. Only a clearly recognised split or floating window blocks or ends a question: a wrong guess would lock a
-// person out or burn their try, so a letterboxed app, an odd shape, a half-open foldable, one-handed mode (scaled
-// evenly) and a missing or stale reading are all null.
+// person out or burn their try, so a letterboxed app, an odd shape, one-handed mode (scaled evenly) and a missing or
+// stale reading are all null. A half-open foldable is not: where the system puts the app in the top half at full
+// width, size alone cannot tell that from a split, and it reads as 'split'.
 const SPLIT_MIN_WIDTH = 0.97
 const FLOAT_MAX_WIDTH = 0.95
 const SMALL_MAX_HEIGHT = 0.75

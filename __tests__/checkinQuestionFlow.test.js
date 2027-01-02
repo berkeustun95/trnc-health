@@ -9,7 +9,8 @@ jest.mock('@expo/vector-icons', () => new Proxy({}, { get: () => () => null }))
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }))
 jest.mock('expo-location', () => ({ Accuracy: { Highest: 6 } }))
 jest.mock('../utils/locationServices', () => ({ askedFix: async () => ({ coords: { latitude: 35.1, longitude: 33.3, accuracy: 10 } }) }))
-jest.mock('../utils/permissionPrimer', () => ({ requestWithPrimer: async () => ({ status: 'granted' }) }))
+const mockPerm = jest.fn()
+jest.mock('../utils/permissionPrimer', () => ({ requestWithPrimer: (...args) => mockPerm(...args) }))
 let mockId = 0
 jest.mock('../utils/logContactEvent', () => ({ newId: () => `req-${++mockId}` }))
 jest.mock('../components/DisplayNameCheck', () => ({ useDisplayNameCheck: () => [null, () => {}], displayNameSaveError: jest.fn(), NameFeedback: () => null }))
@@ -94,6 +95,8 @@ beforeEach(async () => {
     question_close: () => ok(null),
     get_draw_status: () => ok([]),
   }
+  mockPerm.mockReset()
+  mockPerm.mockResolvedValue({ status: 'granted' })
   mockRpc.mockReset()
   mockRpc.mockImplementation(async (fn, args) => answers[fn](args))
 })
@@ -454,4 +457,76 @@ test('with a screen reader: 40 seconds, said at 20', async () => {
   expect(calls('question_start')[0].p_more_time).toBe(true)
   await flush(20000)
   expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(tCount('checkinQSecondsLeft', 20, L))
+})
+
+const secondsShown = n => screen.queryByLabelText(tCount('checkinQSecondsLeft', n, L))
+const backdrop = async () => { await fireEvent.press(screen.getAllByLabelText(t('uiClose', L), { includeHiddenElements: true })[0]); await flush(600) }
+const slowStart = async ms => {
+  const wait = deferred()
+  answers.question_start = () => wait.promise
+  await toQuestion()
+  await flush(ms)
+  await act(async () => wait.resolve(ok(Q)))
+  await flush()
+}
+
+test('a slow start reply shortens the shown time', async () => {
+  await slowStart(6000)
+  expect(secondsShown(16)).toBeTruthy()
+  expect(secondsShown(20)).toBeNull()
+})
+
+test('time-up keeps asking until the server\'s time has surely passed', async () => {
+  let serverEnd = Infinity
+  answers.question_answer = () => (Date.now() < serverEnd ? refused('BAD_CHOICE') : ok({ result: 'timeout', story: STORY, tickets_added: 0 }))
+  await slowStart(6000)
+  serverEnd = Date.now() + 23000
+  await flush(40000)
+  expect(calls('question_answer').length).toBeGreaterThan(3)
+  expect(screen.getByText(STORY)).toBeTruthy()
+})
+
+describe.each(BOTH)('%s: closing while the answer is on its way', entry => {
+  const sending = async () => { answers.question_answer = () => new Promise(() => {}); await toQuestion(entry); await press('Green') }
+  const notSent = async () => { answers.question_answer = () => lost(); await toQuestion(entry); await press('Green') }
+
+  test.each([['sending, X', sending, x], ['sending, back', sending, back], ['not sent, X', notSent, x], ['not sent, back', notSent, back]])(
+    '%s closes at once; the outside tap does not', async (_, reach, close) => {
+      await reach()
+      await backdrop()
+      expect(modals()).toHaveLength(1)
+      await close()
+      expect(has('checkinQCloseAsk')).toBeNull()
+      expect(modals()).toHaveLength(0)
+      expect(calls('question_close')).toHaveLength(0)
+    })
+})
+
+test('the dead backdrop is hidden from the screen reader only while the sheet is locked', async () => {
+  // Read off the element: the testing library already counts the backdrop as hidden beside a modal view.
+  const props = () => screen.getAllByLabelText(t('uiClose', L), { includeHiddenElements: true })[0].props
+  await run('place')
+  expect(props().accessibilityElementsHidden).toBeUndefined()
+  expect(props().importantForAccessibility).toBeUndefined()
+  await press(t('checkinQStart', L))
+  expect(props().accessibilityElementsHidden).toBe(true)
+  expect(props().importantForAccessibility).toBe('no-hide-descendants')
+})
+
+test('a late locate never brings an old card back on the next open', async () => {
+  const first = deferred()
+  mockPerm.mockReturnValueOnce(first.promise)
+  await ENTRIES.nearby.mount()
+  await press(t('checkinCta', L))
+  await x()
+  await press(t('checkinCta', L))
+  await press('Made-up Tower')
+  await flush(600)
+  expect(has('checkinQHere')).toBeTruthy()
+  await x()
+  await act(async () => first.resolve({ status: 'granted' }))
+  await flush(600)
+  await press(t('checkinCta', L))
+  expect(has('checkinQHere')).toBeNull()
+  expect(screen.getByText('Made-up Tower')).toBeTruthy()
 })

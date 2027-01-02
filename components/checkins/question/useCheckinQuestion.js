@@ -17,6 +17,10 @@ export const SMALL_WINDOW_SETTLE_MS = 400
 export const TIMEUP_FIRST_MS = 3500
 export const TIMEUP_AGAIN_MS = 1000
 const TIMEUP_TRIES = 3
+const TIMEUP_MAX_TRIES = 60   // ends the loop even if the phone's clock is set back meanwhile
+// The server counts from when it handles the start, the card only hears of it later: this much past the send, no more.
+const START_TRAVEL_MS = 1500
+const SERVER_OVER_MS = 3500
 
 const HIDDEN = {
   open: false, phase: 'hidden', checkinId: null, attempt: null, choice: null, result: null, late: false, story: null,
@@ -137,6 +141,7 @@ export default function useCheckinQuestion({ session, lang, blocked = false }) {
   async function runStart() {
     const mine = token.current
     const { id, moreTime } = request.current
+    const sentAt = Date.now()
     const res = await startQuestion(supabase, { checkinId: ref.current.checkinId, requestId: id, lang: now.current.lang, moreTime })
     if (!current(mine)) {
       if (res.ok) closeAttempt(res.attempt.attempt_id)
@@ -144,8 +149,12 @@ export default function useCheckinQuestion({ session, lang, blocked = false }) {
     }
     if (res.ok) {
       const { seconds } = res.attempt
-      set({ attempt: res.attempt, deadline: Date.now() + seconds * 1000, left: seconds, total: Math.max(seconds, moreTime ? 40 : 20) })
-      if (seconds === 0) timeUp()
+      const replyAt = Date.now()
+      const deadline = Math.min(replyAt + seconds * 1000, sentAt + seconds * 1000 + START_TRAVEL_MS)
+      const left = Math.max(0, Math.ceil((deadline - replyAt) / 1000))
+      request.current.serverOver = replyAt + seconds * 1000 + SERVER_OVER_MS
+      set({ attempt: res.attempt, deadline, left, total: Math.max(seconds, moreTime ? 40 : 20) })
+      if (left === 0) timeUp()
       else set({ phase: 'live' })
       return
     }
@@ -194,15 +203,18 @@ export default function useCheckinQuestion({ session, lang, blocked = false }) {
   async function timeUp() {
     const mine = token.current
     const { attempt } = ref.current
+    const { serverOver } = request.current
     set({ phase: 'timeUp', confirm: false, left: 0 })
     await wait(TIMEUP_FIRST_MS)
-    for (let i = 0; i < TIMEUP_TRIES; i++) {
+    for (let tries = 1; tries <= TIMEUP_MAX_TRIES; tries++) {
       if (!current(mine)) return
+      const sentAt = Date.now()
       const res = await answerQuestion(supabase, attempt.attempt_id, null, now.current.lang)
       if (!current(mine)) return
       if (res.ok) { settle(res, false); return }
       if (res.code === 'ATTEMPT_NOT_FOUND') { set({ phase: 'gone' }); return }
-      if (i < TIMEUP_TRIES - 1) await wait(TIMEUP_AGAIN_MS)
+      if (tries >= TIMEUP_TRIES && sentAt >= serverOver) break
+      await wait(TIMEUP_AGAIN_MS)
     }
     if (current(mine)) set({ phase: 'result', result: 'timeout', late: false, story: null })
   }

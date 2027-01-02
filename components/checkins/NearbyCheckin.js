@@ -69,7 +69,12 @@ function NearbySheet({ visible, session, lang, onClose, onCheckedIn, onAddPlace 
   }
 
   // Opening the sheet starts the fix; closing resets so the next tap measures afresh.
-  useEffect(() => { if (visible === true && phase === 'idle') { question.reset(); locate() } }, [visible])
+  // The question is reset on every open: a late locate() can leave the phase off idle with an old card behind it.
+  useEffect(() => {
+    if (visible !== true) return
+    question.reset()
+    if (phase === 'idle') locate()
+  }, [visible])
 
   function close() { lastTap.current += 1; question.cancel(); setPhase('idle'); onClose() }
   // A check-in or a state reply still on its way must not turn a sheet that is sliding away into a question.

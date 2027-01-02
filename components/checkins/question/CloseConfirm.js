@@ -33,5 +33,5 @@ const s = StyleSheet.create({
   body:    { gap: space[8] },
   title:   { ...type.sheetTitle, color: colors.textPrimary, textAlign: 'center' },
   text:    { ...type.body, color: colors.textSecondary, textAlign: 'center' },
-  buttons: { flexShrink: 0, gap: space[4], marginTop: 16 },
+  buttons: { flexShrink: 0, gap: space[8], marginTop: 16 },
 })
