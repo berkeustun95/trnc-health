@@ -223,19 +223,71 @@ test('a swap that commits after Cancel is announced the next time Swap is tapped
   await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
 })
 
-test('two lost answers in a row: the first one, which saved, is still found and announced', async () => {
+test('after a lost answer only the same pharmacy can be confirmed again, until the app knows', async () => {
   mockRpc.admin_duty_swap_candidates = { data: [CAND, { ...CAND, name: 'Gamma Pharmacy' }], error: null }
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapUnconfirmed'))
+  await fireEvent.press(screen.getByText('Gamma Pharmacy'))
+  await fireEvent.press(screen.getByText('Confirm'))
+  await waitFor(() => expect(mockRpcCalls.filter(c => c[0] === 'admin_swap_duty')).toHaveLength(2))
+  expect(mockRpcCalls.filter(c => c[0] === 'admin_swap_duty').map(c => c[1].p_new_name)).toEqual(['Beta Pharmacy', 'Beta Pharmacy'])
+  mockRpc.admin_swap_duty = { data: { ok: false, error: 'already_on_duty' }, error: null }
+  await waitFor(() => expect(screen.getByText('Confirm')).toBeTruthy())
+  await fireEvent.press(screen.getByText('Confirm'))
+  await screen.findByText(E('adminSwapErrOnDuty'))
+  await fireEvent.press(screen.getByText('Gamma Pharmacy'))
+  await screen.findByText('→ Gamma Pharmacy')
+})
+
+test('a swap we could not check is still checked and announced after leaving the Duty tab and coming back', async () => {
   mockRpc.admin_swap_duty = LOST
   await openSheet()
   mockTableError.duty_list = true
   await pickAndConfirm()
   await screen.findByText(E('adminSwapUnconfirmed'))
+  await fireEvent.press(screen.getByText('Cancel'))
+  await screen.findByText(unchecked)
+  await fireEvent.press(screen.getByText('Changes'))
+  await waitFor(() => expect(screen.queryByText(unchecked)).toBeNull())
   delete mockTableError.duty_list
   mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy' }]
-  await fireEvent.press(screen.getByText('Gamma Pharmacy'))
-  await fireEvent.press(screen.getByText('Confirm'))
+  await fireEvent.press(screen.getByText('Duty'))
   await screen.findByText(successText.replace('{date}', famagustaDate()))
   await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+})
+
+test('a first check that finds the swap not saved shows that before the sheet can open again', async () => {
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  mockTableError.duty_list = true
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapUnconfirmed'))
+  await fireEvent.press(screen.getByText('Cancel'))
+  await screen.findByText(unchecked)
+  delete mockTableError.duty_list
+  await waitFor(() => expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(false))
+  await fireEvent.press(screen.getByText('Swap'))
+  await screen.findByText(notSaved)
+  await waitFor(() => expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(false))
+  expect(screen.queryByText('Replace pharmacy')).toBeNull()
+  await fireEvent.press(screen.getByText('Swap'))
+  await screen.findByText('Replace pharmacy')
+})
+
+test('an entry that left the duty list: says it could not check, and does not block the next swap', async () => {
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapUnconfirmed'))
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], id: 'other-row' }]
+  await fireEvent.press(screen.getByText('Cancel'))
+  await screen.findByText(unchecked)
+  expect(screen.queryByText(E('adminSwapRetry'))).toBeNull()
+  await waitFor(() => expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(false))
+  await fireEvent.press(screen.getByText('Swap'))
+  await screen.findByText('Replace pharmacy')
 })
 
 test.each([true, false])('a swap found later is sent the way it was confirmed (test %s), not by the switch as it is now', async test => {

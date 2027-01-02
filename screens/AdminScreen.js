@@ -1430,7 +1430,7 @@ function swapPushNote(res, lang, unsure) {
   return { text, tone: line.ok ? 'ok' : previous === 'sent' ? 'plain' : 'bad', retry: false }
 }
 
-function DutyTab({ lang }) {
+function DutyTab({ lang, swapLost }) {
   const [pharmacies, setPharmacies] = useState([])
   const [date, setDate] = useState(() => {
     const d = new Date()
@@ -1461,7 +1461,7 @@ function DutyTab({ lang }) {
   const [swapTest, setSwapTest] = useState(defaultTestSend)
   const swapJob = useRef(null)
   const swapBusy = useRef(false)
-  const swapLost = useRef([])   // swaps whose answer was lost, oldest first: { entryId, oldName, newName, date, coordsMissing, test, checked }
+  const [swapLocked, setSwapLocked] = useState(false)
   const swapCandFor = useRef(null)
   const swapDateNow = useRef(swapDate)
   swapDateNow.current = swapDate
@@ -1495,6 +1495,10 @@ function DutyTab({ lang }) {
     }
     loadEntries()
   }, [swapDate, entriesTry])
+
+  useEffect(() => {
+    if (swapLost.current && !swapLost.current.checked) recheckLostSwap()
+  }, [])
 
   async function saveDuty() {
     if (!selectedId) return
@@ -1540,9 +1544,13 @@ function DutyTab({ lang }) {
 
   async function openSwap(entry) {
     if (swapBusy.current) return
-    const firstCheck = swapLost.current.some(a => !a.checked)
-    if (swapLost.current.length && !(await recheckLostSwaps())) return
-    if (!firstCheck) setSwapNote(null)
+    if (swapLost.current) {
+      const firstCheck = !swapLost.current.checked
+      if (!(await recheckLostSwap()) || firstCheck) return
+      swapLost.current = null
+    }
+    setSwapNote(null)
+    setSwapLocked(false)
     setSwapDone(false)
     setSwapTarget(entry)
     setSwapSearch('')
@@ -1556,36 +1564,38 @@ function DutyTab({ lang }) {
   function closeSwap() {
     if (swapBusy.current) return
     setSwapModalVisible(false)
-    if (swapLost.current.some(a => !a.checked)) recheckLostSwaps()
+    if (swapLost.current && !swapLost.current.checked) recheckLostSwap()
   }
 
-  // True when no lost swap is in the roster, so another swap may start.
-  async function recheckLostSwaps() {
+  // True when the roster shows that the lost swap did not save, so another swap may start.
+  async function recheckLostSwap() {
     if (!swapStart()) return false
-    try { return await settleLostSwaps() } finally { swapEnd() }
+    try { return await settleLostSwap() } finally { swapEnd() }
   }
 
-  const savedLostSwap = rows => [...swapLost.current].reverse().find(a => rows.find(row => row.id === a.entryId)?.name === a.newName)
-
-  async function settleLostSwaps() {
-    const last = swapLost.current[swapLost.current.length - 1]
+  async function settleLostSwap() {
+    const lost = swapLost.current
     setSwapNote({ busy: t('adminSwapChecking', lang) })
     scrollRef.current?.scrollTo?.({ y: 0, animated: true })
-    const days = [...new Set(swapLost.current.map(a => a.date))]
-    const reads = await Promise.all(days.map(day => reloadEntries(day)))
-    const rows = reads.flatMap(list => list ?? [])
-    const saved = savedLostSwap(rows)
-    if (saved) {
-      await finishSwap(saved)
+    const rows = await reloadEntries(lost.date)
+    // Leaving the Duty tab and coming back can start a second check; only one of them may announce the swap.
+    if (swapLost.current !== lost) {
+      setSwapNote(null)
       return false
     }
-    if (reads.includes(null)) {
-      setSwapNote({ text: t('adminSwapUnchecked', lang).replace('{old}', () => last.oldName).replace('{new}', () => last.newName).replace('{date}', last.date), tone: 'bad', recheck: true })
+    const listed = rows?.find(row => row.id === lost.entryId)?.name
+    if (listed === lost.newName) {
+      await finishSwap(lost)
       return false
     }
-    swapLost.current.forEach(a => { a.checked = true })
-    const listed = rows.find(row => row.id === last.entryId)?.name ?? last.oldName
-    setSwapNote({ text: t('adminSwapNotSaved', lang).replace('{name}', () => listed).replace('{date}', last.date), tone: 'bad' })
+    if (!listed) {
+      // A list that was read but no longer has the entry can't answer, now or later, so it must not block the next swap.
+      if (rows) swapLost.current = null
+      setSwapNote({ text: t('adminSwapUnchecked', lang).replace('{old}', () => lost.oldName).replace('{new}', () => lost.newName).replace('{date}', lost.date), tone: 'bad', recheck: !rows })
+      return false
+    }
+    lost.checked = true
+    setSwapNote({ text: t('adminSwapNotSaved', lang).replace('{name}', () => listed).replace('{date}', lost.date), tone: 'bad' })
     return true
   }
 
@@ -1642,9 +1652,7 @@ function DutyTab({ lang }) {
   // The swap is in the roster: show it, then tell people.
   async function finishSwap(done) {
     const { entryId, oldName, newName, date: day, coordsMissing, row, test } = done
-    // A lost swap of the same entry asked for after this one may still land, so it stays on the list.
-    const at = swapLost.current.indexOf(done)
-    swapLost.current = swapLost.current.filter((a, i) => a.entryId !== entryId || (at >= 0 && i > at))
+    swapLost.current = null
     swapJob.current = { entryId, requestId: newUuid(), test, unsure: false }
     setSwapModalVisible(false)
     setSwapDone({
@@ -1682,15 +1690,23 @@ function DutyTab({ lang }) {
     // An error with no code is a lost answer: the swap may have saved. The roster decides; if it doesn't show it (yet), a
     // second Confirm that answers same_pharmacy does. admin-push still checks that the swap was this admin's.
     if (error && !error.code) {
-      swapLost.current.push(asked)
-      const saved = savedLostSwap(await reloadEntries(asked.date) ?? [])
-      if (!saved) return t('adminSwapUnconfirmed', lang)
-      await finishSwap(saved)
-      return null
-    }
-    if (data?.error === 'same_pharmacy' && swapLost.current.some(a => a.entryId === asked.entryId && a.newName === asked.newName)) {
+      swapLost.current = asked
+      const rows = await reloadEntries(asked.date)
+      if (rows?.find(row => row.id === asked.entryId)?.name !== asked.newName) {
+        setSwapLocked(true)
+        return t('adminSwapUnconfirmed', lang)
+      }
       await finishSwap(asked)
       return null
+    }
+    if (data?.error === 'same_pharmacy' && swapLost.current) {
+      await finishSwap(asked)
+      return null
+    }
+    // Any other refusal means the server has answered: the lost swap is not in the roster.
+    if (!error) {
+      swapLost.current = null
+      setSwapLocked(false)
     }
     const code = error ? (error.code === '42501' ? 'not_admin' : null) : data?.error
     if (SWAP_ERROR_KEYS[code]) return t(SWAP_ERROR_KEYS[code], lang)
@@ -1738,7 +1754,7 @@ function DutyTab({ lang }) {
                 </View>
               )}
               {swapNote.recheck && (
-                <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, minHeight: TAP, justifyContent: 'center' }]} onPress={recheckLostSwaps} disabled={swapping} accessibilityRole="button" accessibilityState={{ disabled: swapping, busy: swapping }}>
+                <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, minHeight: TAP, justifyContent: 'center' }]} onPress={recheckLostSwap} disabled={swapping} accessibilityRole="button" accessibilityState={{ disabled: swapping, busy: swapping }}>
                   <Text style={[s.ghostBtnText, { color: colors.primaryDark }]}>{t('adminSwapRetry', lang)}</Text>
                 </TouchableOpacity>
               )}
@@ -1751,14 +1767,14 @@ function DutyTab({ lang }) {
           : entriesError
           ? (
             <View style={{ marginBottom: 12 }}>
-              <Text style={[typeScale.small, { color: colors.dangerInkOnPage }]}>Couldn't load the duty list. Check the date and your connection.</Text>
+              <Text accessibilityLiveRegion="polite" style={[typeScale.small, { color: colors.dangerInkOnPage }]}>Couldn't load the duty list. Check the date and your connection.</Text>
               <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, minHeight: TAP, justifyContent: 'center' }]} onPress={() => setEntriesTry(n => n + 1)} accessibilityRole="button">
                 <Text style={[s.ghostBtnText, { color: colors.primaryDark }]}>{t('adminSwapRetry', lang)}</Text>
               </TouchableOpacity>
             </View>
           )
           : dutyEntries.length === 0
-          ? <Text style={s.empty}>No duty entries for this date.</Text>
+          ? <Text style={s.empty}>{/^\d{4}-\d{2}-\d{2}$/.test(swapDate) ? 'No duty entries for this date.' : 'Type the full date as YYYY-MM-DD.'}</Text>
           : dutyEntries.map(entry => (
             <View key={entry.id} style={[s.card, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
               <View style={{ flex: 1 }}>
@@ -1891,11 +1907,11 @@ function DutyTab({ lang }) {
                 : shownCandidates.map(p => (
                     <TouchableOpacity
                       key={p.name}
-                      style={[s.card, swapSelectedName === p.name && s.cardSelected]}
+                      style={[s.card, swapSelectedName === p.name ? s.cardSelected : swapLocked && { opacity: 0.35 }]}
                       onPress={() => pickSwapCandidate(p.name)}
-                      disabled={swapping}
+                      disabled={swapping || swapLocked}
                       accessibilityRole="button"
-                      accessibilityState={{ selected: swapSelectedName === p.name, disabled: swapping }}
+                      accessibilityState={{ selected: swapSelectedName === p.name, disabled: swapping || swapLocked }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         <Text style={[s.cardTitle, { flex: 1 }, swapSelectedName === p.name && { color: colors.primaryDark }]}>{p.name}</Text>
@@ -5996,6 +6012,7 @@ function ModerationTab() {
 const SHELL_TITLES = { home: 'Admin', reports: 'Reports', partners: 'Partners', users: 'Users', more: 'More' }
 
 export default function AdminScreen({ session, lang, onShowExplore, onShowStudentHub, onShowExploreReview, onShowDovec, dovecPreviewLang, onDovecPreviewLang, openRequest, onOpenRequestHandled }) {
+  const dutySwapLost = useRef(null)   // a duty swap whose answer never came: { entryId, oldName, newName, date, coordsMissing, test, checked }
   const adminLang = ADMIN_LANG
   const [tab, setTab] = useState('Dashboard')
   // The shell: 'home' | 'reports' | 'partners' | 'users' | 'more'. statsOpen shows the user counts over Home.
@@ -6195,7 +6212,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'Providers'   && <ProvidersTab />}
           {tab === 'Credentials' && <CredentialsTab />}
           {tab === 'Facilities'  && <FacilitiesTab />}
-          {tab === 'Duty'        && <DutyTab lang={adminLang} />}
+          {tab === 'Duty'        && <DutyTab lang={adminLang} swapLost={dutySwapLost} />}
           {tab === 'Users'       && <UsersTab />}
           {tab === 'Broadcast'   && <BroadcastTab lang={adminLang} />}
           {tab === 'Events'      && <EventsTab openAt={eventsOpenAt} />}
