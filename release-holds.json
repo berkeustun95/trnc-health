@@ -1466,6 +1466,14 @@
       "since": "2027-01-01",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 974,
+      "commit": "d591455f3bfb08770e6f1d65651e6460425d5afe",
+      "what": "Check-ins: History question card after a check-in, place page and nearby list (off)",
+      "since": "2027-01-02",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
