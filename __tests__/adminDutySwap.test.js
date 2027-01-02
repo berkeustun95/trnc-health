@@ -5,12 +5,13 @@ jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, Feather: () => nu
 jest.mock('../utils/useKeyboardTop', () => ({ __esModule: true, default: () => null }))
 
 const mockTables = {}
+const mockTableError = {}
 const mockRpc = {}
 const mockInvoke = jest.fn()
 const mockRpcCalls = []
 jest.mock('../lib/supabase', () => {
   const chain = table => {
-    const c = new Proxy({}, { get: (_, k) => (k === 'then' ? res => res({ data: mockTables[table] ?? [], error: null, count: 0 }) : () => c) })
+    const c = new Proxy({}, { get: (_, k) => (k === 'then' ? res => res(mockTableError[table] ? { data: null, error: { message: 'read failed' } } : { data: mockTables[table] ?? [], error: null, count: 0 }) : () => c) })
     return c
   }
   return {
@@ -51,6 +52,7 @@ const pickAndConfirm = async () => {
 beforeEach(() => {
   for (const k of Object.keys(mockTables)) delete mockTables[k]
   for (const k of Object.keys(mockRpc)) delete mockRpc[k]
+  for (const k of Object.keys(mockTableError)) delete mockTableError[k]
   mockRpcCalls.length = 0
   mockInvoke.mockReset()
   mockInvoke.mockResolvedValue({ data: { ok: true, outcome: 'sent', recipients: 3, pushed: 2, test: true }, error: null })
@@ -83,6 +85,96 @@ test('RPC refusal already_on_duty: no admin-push, mapped message, sheet stays op
   expect(screen.getByText('Replace pharmacy')).toBeTruthy()
   await fireEvent.press(screen.getByText('Beta Pharmacy'))
   expect(screen.queryByText(E('adminSwapErrOnDuty'))).toBeNull()
+})
+
+const LOST = { data: null, error: { message: 'Network request failed', code: '' } }
+const HTTP = (error) => ({ data: null, error: { name: 'FunctionsHttpError', context: { json: async () => ({ ok: false, error }) } } })
+const DUP = previous => ({ data: { ok: true, outcome: 'duplicate', test: true, previous }, error: null })
+const successText = E('adminSwapSuccess').replace('{old}', 'Alpha Pharmacy').replace('{new}', 'Beta Pharmacy')
+
+test('a lost answer that DID save: success line and exactly one admin-push', async () => {
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy' }]
+  await pickAndConfirm()
+  await screen.findByText(successText.replace('{date}', famagustaDate()))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+  expect(mockInvoke.mock.calls[0][1].body).toMatchObject({ kind: 'duty_swap', duty_list_id: 'd1' })
+})
+
+test('a lost answer and a failed re-read: unconfirmed, no push; Confirm again answering same_pharmacy counts as saved', async () => {
+  mockRpc.admin_swap_duty = LOST
+  await openSheet()
+  mockTableError.duty_list = true
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapUnconfirmed'))
+  expect(mockInvoke).not.toHaveBeenCalled()
+  mockRpc.admin_swap_duty = { data: { ok: false, error: 'same_pharmacy' }, error: null }
+  await fireEvent.press(screen.getByText('Confirm'))
+  await screen.findByText(successText.replace('{date}', famagustaDate()))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(1))
+})
+
+test('same_pharmacy with no lost answer before it is a refusal, no push', async () => {
+  mockRpc.admin_swap_duty = { data: { ok: false, error: 'same_pharmacy' }, error: null }
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapErrSame'))
+  expect(mockInvoke).not.toHaveBeenCalled()
+})
+
+test.each(['duty_read_failed', 'swap_read_failed', 'profiles_query_failed'])('spent id, nothing was sent (%s): the retry re-sends under a NEW id', async previous => {
+  mockRpc.admin_swap_duty = OK(false)
+  mockInvoke.mockResolvedValueOnce(HTTP('server_error')).mockResolvedValueOnce(DUP(previous))
+  await openSheet()
+  await pickAndConfirm()
+  await fireEvent.press(await screen.findByText(E('adminSwapPushRetry')))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(3))
+  const ids = mockInvoke.mock.calls.map(c => c[1].body.request_id)
+  expect(ids[1]).toBe(ids[0])
+  expect(ids[2]).not.toBe(ids[0])
+  await waitFor(() => expect(screen.queryByText(E('adminSwapPushRetry'))).toBeNull())
+  expect(screen.queryByText(E('adminPushDuplicate'))).toBeNull()
+})
+
+test.each([['push_failed', false], ['server_error', false], ['running', true]])('spent id, some may have been told (%s): says so, never a new id', async (previous, retry) => {
+  mockRpc.admin_swap_duty = OK(false)
+  mockInvoke.mockResolvedValueOnce(HTTP('server_error')).mockResolvedValueOnce(DUP(previous))
+  await openSheet()
+  await pickAndConfirm()
+  await fireEvent.press(await screen.findByText(E('adminSwapPushRetry')))
+  await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(2))
+  await screen.findByText(E('adminSwapPushUnsure').replace('{error}', previous))
+  expect(screen.queryByText(E('adminPushDuplicate'))).toBeNull()
+  expect(!!screen.queryByText(E('adminSwapPushRetry'))).toBe(retry)
+})
+
+test('refused push (409): not sent, no retry', async () => {
+  mockRpc.admin_swap_duty = OK(false)
+  mockInvoke.mockResolvedValueOnce(HTTP('duty_swap_not_verified'))
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminPushSwapError').replace('{error}', 'duty_swap_not_verified'))
+  expect(screen.queryByText(E('adminSwapPushRetry'))).toBeNull()
+})
+
+test('an unsent notification blocks the next swap until it is sent or skipped', async () => {
+  mockRpc.admin_swap_duty = OK(false)
+  mockInvoke.mockResolvedValueOnce({ data: null, error: { name: 'FunctionsFetchError' } })
+  await openSheet()
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapPushRetry'))
+  expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(true)
+  await fireEvent.press(screen.getByText(E('adminSwapPushSkip')))
+  expect(screen.getByLabelText('Swap Alpha Pharmacy').props.accessibilityState.disabled).toBe(false)
+  expect(mockInvoke).toHaveBeenCalledTimes(1)
+})
+
+test('a search with no match says so', async () => {
+  await openSheet()
+  await screen.findByText('Beta Pharmacy')
+  await fireEvent.changeText(screen.getAllByPlaceholderText('Search pharmacies…').pop(), 'zzzz')
+  await screen.findByText(E('adminSwapNoMatch'))
 })
 
 test('RPC error 42501: not-admin message, no admin-push', async () => {
@@ -123,7 +215,7 @@ test('push failure shows the error and a retry that re-sends the SAME request id
   mockInvoke.mockResolvedValueOnce({ data: null, error: { name: 'FunctionsFetchError' } })
   await openSheet()
   await pickAndConfirm()
-  await screen.findByText(E('adminPushSwapError').replace('{error}', 'network'))
+  await screen.findByText(E('adminSwapPushUnsure').replace('{error}', 'network'))
   await fireEvent.press(screen.getByText(E('adminSwapPushRetry')))
   await waitFor(() => expect(mockInvoke).toHaveBeenCalledTimes(2))
   expect(mockInvoke.mock.calls[1][1].body.request_id).toBe(mockInvoke.mock.calls[0][1].body.request_id)

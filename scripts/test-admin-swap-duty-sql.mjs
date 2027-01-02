@@ -97,8 +97,8 @@ t('row: name/address/phone from the LATEST phone row; date, region, hours untouc
 t('day row count unchanged, other rows untouched',
   [(await q(`select count(*)::int n from duty_list where duty_date='${D}'`))[0].n === before[0].n,
    (await q(`select name, phone from duty_list where id='22222222-2222-2222-2222-222222222222'`))[0]], [true, { name: 'OTHER', phone: '222' }])
-const log = await q(`select duty_list_id::text, duty_date::text, region, old_name, new_name, admin_id::text, id::text from duty_swaps`)
-t('one log row, correct', [log.length, log[0].duty_list_id, log[0].duty_date, log[0].region, log[0].old_name, log[0].new_name, log[0].admin_id, log[0].id === r.swap_id], [1, T, D, 'Lefkoşa', 'TULIS', 'AKDENIZ', ADMIN, true])
+const log = await q(`select duty_list_id::text, duty_date::text, region, old_name, old_address, old_phone, new_name, admin_id::text, id::text from duty_swaps`)
+t('one log row, correct', [log.length, log[0].duty_list_id, log[0].duty_date, log[0].region, log[0].old_name, log[0].old_address, log[0].old_phone, log[0].new_name, log[0].admin_id, log[0].id === r.swap_id], [1, T, D, 'Lefkoşa', 'TULIS', 'tulis addr', '111', 'AKDENIZ', ADMIN, true])
 t('second swap to the same pharmacy is now same_pharmacy', await code(T, 'AKDENIZ'), 'same_pharmacy')
 const pin = await swap('authenticated', ADMIN, '22222222-2222-2222-2222-222222222222', 'PINNED')
 t('pinned pharmacy: coords_missing false', pin.rows[0].r.coords_missing, false)
@@ -111,6 +111,10 @@ t('authenticated cannot UPDATE duty_list directly (0 rows, the original bug, RLS
 t('authenticated cannot read duty_swaps', (await asRole(db, 'authenticated', ADMIN, 'select * from duty_swaps')).msg?.includes('permission denied'), true)
 t('anon cannot read duty_swaps', (await asRole(db, 'anon', null, 'select * from duty_swaps')).msg?.includes('permission denied'), true)
 t('service_role can read duty_swaps (positive control)', (await asRole(db, 'service_role', null, 'select count(*)::int n from duty_swaps')).rows[0].n, 2)
+t('service_role cannot write duty_swaps', (await asRole(db, 'service_role', null, 'delete from duty_swaps')).msg?.includes('permission denied'), true)
+await db.exec(`INSERT INTO public.duty_list (id, duty_date, name, address, phone, region) VALUES
+ ('cccccccc-cccc-cccc-cccc-cccccccccccc','2026-12-20','NOREGION A',NULL,NULL,NULL), ('dddddddd-dddd-dddd-dddd-dddddddddddd','2026-12-21','NOREGION B','b','555',NULL)`)
+t('a row with no region, address or phone swaps and logs', await code('cccccccc-cccc-cccc-cccc-cccccccccccc', 'NOREGION B'), 'OK')
 t('duty_list policy set', await q(`select policyname, cmd from pg_policies where tablename='duty_list'`), [{ policyname: 'Anyone can read duty_list', cmd: 'SELECT' }])
 console.log(fail ? `FAIL (${fail})` : 'ALL PASS')
 process.exit(fail ? 1 : 0)

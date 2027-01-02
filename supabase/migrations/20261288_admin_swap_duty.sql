@@ -11,7 +11,8 @@
 --
 -- WHAT IS ADDED
 --   public.duty_swaps                audit log of every swap (also what the admin-push edge function reads to verify a
---                                    duty_swap push). duty_list_id has NO foreign key (the roster is reloaded) and
+--                                    duty_swap push). Keeps the overwritten name, address and phone, so a swap can always
+--                                    be undone; region is nullable like duty_list.region. duty_list_id has NO foreign key (the roster is reloaded) and
 --                                    admin_id has NO foreign key (an FK from an audit table broke account deletion before).
 --   public.admin_swap_duty(uuid,text)            DEFINER, VOLATILE. The write. Returns jsonb.
 --   public.admin_duty_swap_candidates(uuid)      DEFINER, STABLE. The picker list. Returns a table.
@@ -49,8 +50,10 @@ CREATE TABLE IF NOT EXISTS public.duty_swaps (
   id           uuid        NOT NULL DEFAULT gen_random_uuid(),
   duty_list_id uuid        NOT NULL,
   duty_date    date        NOT NULL,
-  region       text        NOT NULL,
+  region       text,
   old_name     text        NOT NULL,
+  old_address  text,
+  old_phone    text,
   new_name     text        NOT NULL,
   admin_id     uuid        NOT NULL,
   created_at   timestamptz NOT NULL DEFAULT now(),
@@ -64,7 +67,7 @@ COMMENT ON TABLE public.duty_swaps IS
 
 ALTER TABLE public.duty_swaps ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON TABLE public.duty_swaps FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.duty_swaps FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.duty_swaps TO service_role;
 
 -- ─── The write ──────────────────────────────────────────────────────────────
@@ -144,8 +147,8 @@ BEGIN
     RAISE EXCEPTION 'duty swap changed % row(s); day rows % -> %; rolled back', v_changed, v_before, v_after;
   END IF;
 
-  INSERT INTO public.duty_swaps (duty_list_id, duty_date, region, old_name, new_name, admin_id)
-  VALUES (v_t.id, v_t.duty_date, v_t.region, v_t.name, v_row.name, auth.uid())
+  INSERT INTO public.duty_swaps (duty_list_id, duty_date, region, old_name, old_address, old_phone, new_name, admin_id)
+  VALUES (v_t.id, v_t.duty_date, v_t.region, v_t.name, v_t.address, v_t.phone, v_row.name, auth.uid())
   RETURNING id INTO v_swap;
 
   -- Same lookup the duty screen does first: pharmacy_coords by name key, non-null pin, region-gated
@@ -304,10 +307,15 @@ BEGIN
   IF NOT has_table_privilege('service_role', 'public.duty_swaps', 'SELECT') THEN
     RAISE EXCEPTION 'post-state: service_role lost SELECT on duty_swaps (positive control). Rolled back.';
   END IF;
+  FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'] LOOP
+    IF has_table_privilege('service_role', 'public.duty_swaps', v_priv) THEN
+      RAISE EXCEPTION 'post-state: service_role holds % on duty_swaps (want SELECT only). Rolled back.', v_priv;
+    END IF;
+  END LOOP;
   IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.duty_swaps') AND contype = 'f') THEN
     RAISE EXCEPTION 'post-state: duty_swaps has a foreign key (want none). Rolled back.';
   END IF;
-  v_state := 'duty_swaps: RLS on, 0 policies, anon/authenticated no privilege, service_role SELECT';
+  v_state := 'duty_swaps: RLS on, 0 policies, anon/authenticated no privilege, service_role SELECT only';
   RAISE NOTICE '%', v_state;
 END $$;
 
@@ -322,7 +330,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261288_admin_swap_duty.sql', 'f38a02b74a4345e9376f2bede3d103d3d017e7d1e4ae246ece907e3ab136c95a')
+VALUES ('20261288_admin_swap_duty.sql', '01adca46e8aada1244a7df47f9ce3a393d4de149f3aff135a27015375db378e0')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

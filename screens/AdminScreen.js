@@ -1398,6 +1398,29 @@ const SWAP_ERROR_KEYS = {
   unknown_pharmacy: 'adminSwapErrUnknown', not_admin: 'adminSwapErrNotAdmin',
 }
 
+// admin-push claims the request id before it works, so a repeat of a failed send answers 'duplicate' with the stored
+// outcome (send.ts). UNSENT = it stopped before messaging anyone, so a new id is safe. REFUSED = it will refuse again.
+// Anything else may have reached some people: never a new id.
+const SWAP_PUSH_UNSENT = ['duty_read_failed', 'swap_read_failed', 'profiles_query_failed']
+const SWAP_PUSH_REFUSED = ['swap_not_verified', 'duty_entry_not_found']
+const SWAP_PUSH_RETRY = ['network', 'server_error', 'test_mode_unconfigured']
+const SWAP_PUSH_UNSURE = ['network', 'server_error', 'push_failed']
+
+const swapPushPrevious = res => (res.data?.outcome === 'duplicate' ? res.data.previous || 'unknown' : null)
+
+// { text, tone: 'ok' | 'plain' | 'bad', retry }
+function swapPushNote(res, lang) {
+  const fail = (key, code, retry) => ({ text: t(key, lang).replace('{error}', code), tone: 'bad', retry })
+  if (res.code) return fail(SWAP_PUSH_UNSURE.includes(res.code) ? 'adminSwapPushUnsure' : 'adminPushSwapError', res.code, SWAP_PUSH_RETRY.includes(res.code))
+  const previous = swapPushPrevious(res)
+  if (previous === 'no_recipients') return { text: t('adminPushNoRecipients', lang), tone: 'bad', retry: false }
+  if (SWAP_PUSH_REFUSED.includes(previous) || SWAP_PUSH_UNSENT.includes(previous)) return fail('adminPushSwapError', previous, SWAP_PUSH_UNSENT.includes(previous))
+  if (previous && previous !== 'sent' && previous !== 'partial') return fail('adminSwapPushUnsure', previous, previous === 'running')
+  const line = pushResultLine(res.data, lang)
+  const text = previous === 'partial' ? `${line.text} · ${t('adminPushPartial', lang)}` : line.text
+  return { text, tone: line.ok ? 'ok' : previous === 'sent' ? 'plain' : 'bad', retry: false }
+}
+
 function DutyTab({ lang }) {
   const [pharmacies, setPharmacies] = useState([])
   const [date, setDate] = useState(() => {
@@ -1425,9 +1448,13 @@ function DutyTab({ lang }) {
   const [swapDone, setSwapDone] = useState(false)
   const [swapNote, setSwapNote] = useState(null)
   const [swapTest, setSwapTest] = useState(defaultTestSend)
-  const swapReqId = useRef(null)
-  const swapFailed = useRef(null)
-  const [swapRetryable, setSwapRetryable] = useState(false)
+  const swapJob = useRef(null)
+  const swapLost = useRef(null)
+  const swapCandFor = useRef(null)
+  const swapDateNow = useRef(swapDate)
+  swapDateNow.current = swapDate
+  const scrollRef = useRef(null)
+  const swapPushPending = swapNote?.retry === true
 
   useEffect(() => {
     supabase.from('facilities').select('id, name').eq('type', 'pharmacy').order('name')
@@ -1479,20 +1506,21 @@ function DutyTab({ lang }) {
   }
 
   async function loadSwapCandidates(entryId) {
+    swapCandFor.current = entryId
     setSwapCandLoading(true)
     setSwapCandError(false)
     const { data, error } = await supabase.rpc('admin_duty_swap_candidates', { p_duty_list_id: entryId })
+    if (swapCandFor.current !== entryId) return
     setSwapCandidates(error ? [] : (data ?? []))
     setSwapCandError(!!error)
     setSwapCandLoading(false)
   }
 
   function openSwap(entry) {
-    swapReqId.current = newUuid()
+    swapLost.current = null
     setSwapNote(null)
-    setSwapRetryable(false)
     setSwapDone(false)
-    setSwapTarget(entry)
+    setSwapTarget({ ...entry, duty_date: swapDate })
     setSwapSearch('')
     setSwapSelectedName(null)
     setSwapError(null)
@@ -1501,36 +1529,62 @@ function DutyTab({ lang }) {
     loadSwapCandidates(entry.id)
   }
 
+  function changeSwapDate(v) {
+    setSwapDate(v)
+    if (swapping || swapPushPending) return
+    setSwapDone(false)
+    setSwapNote(null)
+  }
+
   function pickSwapCandidate(name) {
     setSwapSelectedName(name)
     setSwapError(null)
   }
 
+  // The rows as read from the server, or null when the read failed.
   async function reloadEntries(saved) {
+    const day = swapDate
     const { data, error } = await supabase
       .from('duty_list')
       .select('id, name, address, phone, region, open_from, open_until')
-      .eq('duty_date', swapDate)
+      .eq('duty_date', day)
       .order('region').order('name')
-    if (!error) setDutyEntries(data ?? [])
-    else if (saved) setDutyEntries(list => list.map(e => (e.id === saved.id ? { ...e, ...saved } : e)))
+    if (swapDateNow.current === day) {
+      if (!error) setDutyEntries(data ?? [])
+      else if (saved) setDutyEntries(list => list.map(e => (e.id === saved.id ? { ...e, ...saved } : e)))
+    }
+    return error ? null : (data ?? [])
   }
 
-  // One request id per swap: a retry of a failed notification re-sends the same id, so the server ledger answers "already sent" rather than sending twice.
-  async function sendSwapPush(entryId, requestId, test) {
-    const res = await invokeAdminPush({ kind: 'duty_swap', request_id: requestId, duty_list_id: entryId, test })
-    swapFailed.current = res.code ? { entryId, requestId, test } : null
-    setSwapRetryable(!!res.code)
-    setSwapNote(res.code
-      ? { error: true, text: t('adminPushSwapError', lang).replace('{error}', res.code) }
-      : { error: false, ...pushResultLine(res.data, lang) })
+  async function sendSwapPush() {
+    const send = () => invokeAdminPush({ kind: 'duty_swap', request_id: swapJob.current.requestId, duty_list_id: swapJob.current.entryId, test: swapJob.current.test })
+    setSwapNote({ sending: true })
+    let res = await send()
+    if (SWAP_PUSH_UNSENT.includes(swapPushPrevious(res))) {
+      swapJob.current.requestId = newUuid()
+      res = await send()
+    }
+    setSwapNote({ ...swapPushNote(res, lang), test: swapJob.current.test })
   }
 
   async function retrySwapPush() {
-    const f = swapFailed.current
-    if (!f || swapping) return
+    if (!swapJob.current || swapping) return
     setSwapping(true)
-    await sendSwapPush(f.entryId, f.requestId, f.test)
+    await sendSwapPush()
+    setSwapping(false)
+  }
+
+  // The swap is in the roster: show it, then tell people.
+  async function finishSwap({ oldName, newName, date: day, coordsMissing, row }) {
+    swapLost.current = null
+    swapJob.current = { entryId: swapTarget.id, requestId: newUuid(), test: swapTest }
+    setSwapModalVisible(false)
+    setSwapDone({
+      text: t('adminSwapSuccess', lang).replace('{old}', () => oldName).replace('{new}', () => newName).replace('{date}', day),
+      warn: coordsMissing ? t('adminSwapCoordsMissing', lang).replace('{name}', () => newName) : null,
+    })
+    scrollRef.current?.scrollTo?.({ y: 0, animated: true })
+    await Promise.all([reloadEntries(row), sendSwapPush()])
     setSwapping(false)
   }
 
@@ -1539,53 +1593,75 @@ function DutyTab({ lang }) {
     setSwapping(true)
     setSwapError(null)
     const { data, error } = await supabase.rpc('admin_swap_duty', { p_duty_list_id: swapTarget.id, p_new_name: swapSelectedName })
-    if (error || data?.ok !== true) {
-      const code = error ? (error.code === '42501' ? 'not_admin' : null) : data?.error
-      const key = SWAP_ERROR_KEYS[code]
-      setSwapError(key ? t(key, lang) : t('adminSwapErrGeneric', lang).replace('{error}', error ? (error.message || error.code || 'network') : (code ?? 'unknown')))
-      // A lost answer may still have saved: show what the roster says now.
-      if (error) await reloadEntries()
-      setSwapping(false)
+    if (!error && data?.ok === true) {
+      await finishSwap({
+        oldName: data.old_name ?? swapTarget.name, newName: data.row?.name ?? swapSelectedName,
+        date: data.row?.duty_date ?? swapTarget.duty_date, coordsMissing: data.coords_missing, row: data.row,
+      })
       return
     }
-    const target = swapTarget
-    swapReqId.current = newUuid()
-    swapFailed.current = null
-    setSwapRetryable(false)
-    setSwapModalVisible(false)
-    setSwapDone({
-      text: t('adminSwapSuccess', lang).replace('{old}', data.old_name ?? target.name).replace('{new}', data.row?.name ?? swapSelectedName).replace('{date}', data.row?.duty_date ?? swapDate),
-      warn: data.coords_missing ? t('adminSwapCoordsMissing', lang).replace('{name}', data.row?.name ?? swapSelectedName) : null,
-    })
-    setSwapNote(null)
-    await reloadEntries(data.row)
-    await sendSwapPush(target.id, swapReqId.current, swapTest)
+    // An error with no code is a lost answer: the swap may have saved. The roster decides; if it can't be read, a second
+    // Confirm that answers same_pharmacy does. admin-push still checks that the swap was this admin's.
+    const lost = !!error && !error.code
+    let saved = data?.error === 'same_pharmacy' && swapLost.current === swapSelectedName
+    let rows = null
+    if (lost) {
+      swapLost.current = swapSelectedName
+      rows = await reloadEntries()
+      saved = rows?.find(r => r.id === swapTarget.id)?.name === swapSelectedName
+    }
+    if (saved) {
+      await finishSwap({
+        oldName: swapTarget.name, newName: swapSelectedName, date: swapTarget.duty_date,
+        coordsMissing: swapCandidates.find(c => c.name === swapSelectedName)?.has_coords === false,
+      })
+      return
+    }
+    const code = error ? (error.code === '42501' ? 'not_admin' : null) : data?.error
+    const key = lost && !rows ? 'adminSwapUnconfirmed' : SWAP_ERROR_KEYS[code]
+    setSwapError(key ? t(key, lang) : t('adminSwapErrGeneric', lang).replace('{error}', error ? (error.message || error.code || 'network') : (code ?? 'unknown')))
     setSwapping(false)
   }
 
+  const shownCandidates = swapCandidates.filter(p => searchMatch(p.name, swapSearch))
+
   return (
     <View style={{ flex: 1 }}>
-    <ScrollView contentContainerStyle={s.tabContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scrollRef} contentContainerStyle={s.tabContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <Text style={s.sectionTitle}>Swap duty list entry</Text>
 
         <Field label="Date (YYYY-MM-DD)">
-          <TextInput style={s.input} value={swapDate} onChangeText={v => { setSwapDate(v); setSwapDone(false); setSwapNote(null) }} keyboardType="numbers-and-punctuation" />
+          <TextInput style={s.input} value={swapDate} onChangeText={changeSwapDate} keyboardType="numbers-and-punctuation" />
         </Field>
 
         {swapDone && (
-          <View style={s.broadcastResult}>
-            <Ionicons name="checkmark-circle" size={20} color={colors.success} />
-            <Text style={s.broadcastResultText}>{swapDone.text}</Text>
+          <View style={s.broadcastResult} accessibilityLiveRegion="polite">
+            <Ionicons name="checkmark-circle" size={20} color={colors.successInk} />
+            <Text style={[s.broadcastResultText, { color: colors.successInk }]}>{swapDone.text}</Text>
           </View>
         )}
-        {swapDone && swapDone.warn && <Text style={[s.broadcastNote, { color: colors.dangerInk, textAlign: 'left', marginTop: 0, marginBottom: 8 }]}>{swapDone.warn}</Text>}
-        {swapNote && (swapNote.error
-          ? <Text style={[s.errorText, { color: colors.dangerInk, textAlign: 'left' }]}>{swapNote.text}</Text>
-          : <Text style={[s.broadcastNote, !swapNote.ok && { color: colors.dangerInk }]}>{swapNote.text}</Text>)}
-        {swapNote && swapNote.error && swapRetryable && (
-          <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, marginBottom: 8 }, swapping && { opacity: 0.35 }]} onPress={retrySwapPush} disabled={swapping}>
-            <Text style={[s.ghostBtnText, { color: colors.accent }]}>{t('adminSwapPushRetry', lang)}</Text>
-          </TouchableOpacity>
+        {swapDone && swapDone.warn && <Text style={[typeScale.small, { color: colors.dangerInkOnPage, marginBottom: 8 }]}>{swapDone.warn}</Text>}
+        {swapNote?.sending && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={colors.primary} />
+            <Text style={[typeScale.small, { color: colors.textPrimary }]}>{t('adminSwapPushSending', lang)}</Text>
+          </View>
+        )}
+        {swapNote?.text && (
+          <View style={{ marginBottom: 12 }} accessibilityLiveRegion="polite">
+            <Text style={[typeScale.small, { fontFamily: 'Inter_600SemiBold', color: swapNote.tone === 'bad' ? colors.dangerInkOnPage : colors.textPrimary }]}>{swapNote.text}</Text>
+            {swapNote.test && <Text style={[typeScale.small, { color: colors.textPrimary, marginTop: 4 }]}>{t('adminSwapTestNote', lang)}</Text>}
+            {swapNote.retry && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity style={[s.ghostBtn, { minHeight: TAP, justifyContent: 'center' }]} onPress={retrySwapPush} accessibilityRole="button">
+                  <Text style={[s.ghostBtnText, { color: colors.primaryDark }]}>{t('adminSwapPushRetry', lang)}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={{ minHeight: TAP, justifyContent: 'center', paddingHorizontal: 12 }} onPress={() => setSwapNote(null)} accessibilityRole="button">
+                  <Text style={[s.ghostBtnText, { color: colors.textPrimary }]}>{t('adminSwapPushSkip', lang)}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
         )}
 
         {loadingEntries
@@ -1603,8 +1679,12 @@ function DutyTab({ lang }) {
                 ) : null}
               </View>
               <TouchableOpacity
-                style={[s.ghostBtn, { backgroundColor: colors.accentLight, marginLeft: 8 }]}
+                style={[s.ghostBtn, { backgroundColor: colors.accentLight, marginLeft: 8, minHeight: TAP, minWidth: TAP, justifyContent: 'center' }, (swapping || swapPushPending) && { opacity: 0.35 }]}
                 onPress={() => openSwap(entry)}
+                disabled={swapping || swapPushPending}
+                accessibilityRole="button"
+                accessibilityLabel={`Swap ${entry.name}`}
+                accessibilityState={{ disabled: swapping || swapPushPending }}
               >
                 <Text style={[s.ghostBtnText, { color: colors.accent }]}>Swap</Text>
               </TouchableOpacity>
@@ -1659,15 +1739,15 @@ function DutyTab({ lang }) {
         )}
       </ScrollView>
 
-      <Modal visible={swapModalVisible} animationType="slide" presentationStyle="pageSheet">
+      <Modal visible={swapModalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!swapping) setSwapModalVisible(false) }}>
         <KeyboardAwareForm>
           <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
             <View style={s.modalHeader}>
-              <TouchableOpacity onPress={() => setSwapModalVisible(false)}>
-                <Text style={s.modalCancel}>Cancel</Text>
+              <TouchableOpacity onPress={() => setSwapModalVisible(false)} disabled={swapping} accessibilityRole="button">
+                <Text style={[s.modalCancel, swapping && { opacity: 0.35 }]}>Cancel</Text>
               </TouchableOpacity>
               <Text style={s.modalTitle}>Replace pharmacy</Text>
-              <TouchableOpacity onPress={confirmSwap} disabled={!swapSelectedName || swapping}>
+              <TouchableOpacity onPress={confirmSwap} disabled={!swapSelectedName || swapping} accessibilityRole="button" accessibilityState={{ disabled: !swapSelectedName || swapping }}>
                 <Text style={[s.modalSave, (!swapSelectedName || swapping) && { opacity: 0.35 }]}>
                   {swapping ? 'Saving…' : 'Confirm'}
                 </Text>
@@ -1676,13 +1756,15 @@ function DutyTab({ lang }) {
 
             {swapTarget && (
               <View style={s.swapFromBanner}>
-                <Text style={s.swapFromLabel}>Replacing</Text>
-                <Text style={s.swapFromName} numberOfLines={1}>{swapTarget.name}</Text>
+                <Text style={s.swapFromLabel}>{`Replacing · ${swapTarget.duty_date}`}</Text>
+                <Text style={s.swapFromName} numberOfLines={2}>{swapSelectedName ? `${swapTarget.name} → ${swapSelectedName}` : swapTarget.name}</Text>
               </View>
             )}
 
             <View style={{ paddingHorizontal: 16, paddingTop: 12, flexShrink: 0 }}>
               <TestSendSwitch value={swapTest} onChange={setSwapTest} lang={lang} disabled={swapping} />
+              <Text style={[typeScale.small, { color: colors.textPrimary, marginBottom: 12 }]}>{t('adminSwapRealHint', lang)}</Text>
+              {swapError && <Text style={[typeScale.small, { color: colors.dangerInkOnPage, fontFamily: 'Inter_600SemiBold', marginBottom: 12 }]} accessibilityLiveRegion="assertive">{swapError}</Text>}
             </View>
 
             <ScrollView contentContainerStyle={s.modalBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -1693,29 +1775,39 @@ function DutyTab({ lang }) {
                 placeholder="Search pharmacies…"
                 placeholderTextColor={colors.textSecondary}
               />
-              {swapError && <Text style={[s.errorText, { color: colors.dangerInk, textAlign: 'left', marginTop: 0, marginBottom: 10 }]}>{swapError}</Text>}
               {swapCandLoading
-                ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 12 }} />
+                ? (
+                  <View style={{ alignItems: 'center', gap: 8, marginVertical: 12 }}>
+                    <ActivityIndicator color={colors.primary} />
+                    <Text style={[typeScale.small, { color: colors.textPrimary }]}>{t('adminSwapLoading', lang)}</Text>
+                  </View>
+                )
                 : swapCandError
                 ? (
                   <View>
                     <Text style={[s.errorText, { color: colors.dangerInk, textAlign: 'left', marginTop: 0 }]}>{t('adminSwapLoadError', lang)}</Text>
-                    <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8 }]} onPress={() => swapTarget && loadSwapCandidates(swapTarget.id)}>
-                      <Text style={[s.ghostBtnText, { color: colors.accent }]}>{t('adminSwapRetry', lang)}</Text>
+                    <TouchableOpacity style={[s.ghostBtn, { alignSelf: 'flex-start', marginTop: 8, minHeight: TAP, justifyContent: 'center' }]} onPress={() => swapTarget && loadSwapCandidates(swapTarget.id)} accessibilityRole="button">
+                      <Text style={[s.ghostBtnText, { color: colors.primaryDark }]}>{t('adminSwapRetry', lang)}</Text>
                     </TouchableOpacity>
                   </View>
                 )
                 : swapCandidates.length === 0
                 ? <Text style={s.empty}>{t('adminSwapEmpty', lang)}</Text>
-                : swapCandidates
-                  .filter(p => searchMatch(p.name, swapSearch))
-                  .map(p => (
+                : shownCandidates.length === 0
+                ? <Text style={s.empty}>{t('adminSwapNoMatch', lang)}</Text>
+                : shownCandidates.map(p => (
                     <TouchableOpacity
                       key={p.name}
                       style={[s.card, swapSelectedName === p.name && s.cardSelected]}
                       onPress={() => pickSwapCandidate(p.name)}
+                      disabled={swapping}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: swapSelectedName === p.name, disabled: swapping }}
                     >
-                      <Text style={[s.cardTitle, swapSelectedName === p.name && { color: colors.primary }]}>{p.name}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Text style={[s.cardTitle, { flex: 1 }, swapSelectedName === p.name && { color: colors.primaryDark }]}>{p.name}</Text>
+                        {swapSelectedName === p.name && <Ionicons name="checkmark-circle" size={20} color={colors.primaryDark} />}
+                      </View>
                       {p.address ? <Text style={s.cardSub} numberOfLines={1}>{p.address}</Text> : null}
                       {p.phone ? <Text style={s.cardSub} numberOfLines={1}>{p.phone}</Text> : null}
                       {p.has_coords === false ? <Text style={[s.cardSub, { color: colors.dangerInk }]}>{t('adminSwapNoPin', lang)}</Text> : null}

@@ -626,6 +626,8 @@ WITH report AS (
     ('20261288_admin_swap_duty','duty_swaps','duty_date'),
     ('20261288_admin_swap_duty','duty_swaps','region'),
     ('20261288_admin_swap_duty','duty_swaps','old_name'),
+    ('20261288_admin_swap_duty','duty_swaps','old_address'),
+    ('20261288_admin_swap_duty','duty_swaps','old_phone'),
     ('20261288_admin_swap_duty','duty_swaps','new_name'),
     ('20261288_admin_swap_duty','duty_swaps','admin_id'),
     ('20261288_admin_swap_duty','duty_swaps','created_at'),
@@ -4421,7 +4423,7 @@ WITH report AS (
       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.admin_push_sends') AND contype = 'f')
     -- 20261288: the admin duty swap. Registered ahead of the apply; red until it runs. duty_list stays SELECT-only (no UPDATE policy, on purpose:
     --   the RPC is the only write path); this file adds no notification writer (1066_notification_type count unchanged).
-    UNION ALL SELECT '20261288_admin_swap_duty','duty_swaps: RLS on, 0 policies, no anon/authenticated privilege (table or column, no PUBLIC), service_role SELECT, 8 columns, id primary key, no foreign key',
+    UNION ALL SELECT '20261288_admin_swap_duty','duty_swaps: RLS on, 0 policies, no anon/authenticated privilege (table or column, no PUBLIC), service_role SELECT only, 10 columns, id primary key, no foreign key',
       COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.duty_swaps')), false)
       AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'duty_swaps') = 0
       AND COALESCE(NOT has_table_privilege('anon', to_regclass('public.duty_swaps'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
@@ -4429,8 +4431,9 @@ WITH report AS (
                AND NOT has_any_column_privilege('anon', to_regclass('public.duty_swaps'), 'SELECT,INSERT,UPDATE,REFERENCES')
                AND NOT has_any_column_privilege('authenticated', to_regclass('public.duty_swaps'), 'SELECT,INSERT,UPDATE,REFERENCES')
                AND NOT EXISTS (SELECT 1 FROM pg_class c, LATERAL aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.duty_swaps') AND a.grantee = 0)
-               AND has_table_privilege('service_role', to_regclass('public.duty_swaps'), 'SELECT'), false)
-      AND COALESCE((SELECT count(*) = 8 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_swaps') AND a.attnum > 0 AND NOT a.attisdropped), false)
+               AND has_table_privilege('service_role', to_regclass('public.duty_swaps'), 'SELECT')
+               AND NOT has_table_privilege('service_role', to_regclass('public.duty_swaps'), 'INSERT,UPDATE,DELETE,TRUNCATE'), false)
+      AND COALESCE((SELECT count(*) = 10 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_swaps') AND a.attnum > 0 AND NOT a.attisdropped), false)
       AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE 'PRIMARY KEY (id)%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_swaps') AND conname = 'duty_swaps_pkey'), false)
       AND to_regclass('public.duty_swaps') IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.duty_swaps') AND contype = 'f')
@@ -4446,7 +4449,7 @@ WITH report AS (
            AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%pg_advisory_xact_lock(hashtext(''duty_swap:'' || v_date::text))%'
            AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%FROM public.duty_list d WHERE d.id = p_duty_list_id FOR UPDATE%'
            AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%UPDATE public.duty_list d SET name = v_src.name, address = v_src.address, phone = v_src.phone%'
-           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%INSERT INTO public.duty_swaps (duty_list_id, duty_date, region, old_name, new_name, admin_id)%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%INSERT INTO public.duty_swaps (duty_list_id, duty_date, region, old_name, old_address, old_phone, new_name, admin_id)%'
            AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''bad_request''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''not_found''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''same_pharmacy''%'
            AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''already_on_duty''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''wrong_region''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''no_roster_phone''%'
            AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''unknown_pharmacy''%'
