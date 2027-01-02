@@ -48,7 +48,7 @@ test('Giriş yap: the permission is read once per session while signin is pendin
   expect(effect).toContain('Notifications.getPermissionsAsync()')
   expect(effect).not.toContain('requestPermissionsAsync')
   expect(effect).toContain("setSigninPerm({ status: 'unavailable', canAskAgain: false })")
-  expect(src).toMatch(/decideOnboardingStep\(\{[^}]*\n\s*perm: signinPerm,\n\s*\}\)/)
+  expect(src).toMatch(/decideOnboardingStep\(\{[^}]*\n\s*perm: signinPerm,\n(?:\s*directStarted: [^\n]*\n)?\s*\}\)/)
   const so = at(src, "if (event === 'SIGNED_OUT') {", 'signed-out handler')
   expect(src.slice(so, src.indexOf('\n      }\n', so))).toContain('setSigninPerm(null)')
 })
@@ -56,7 +56,7 @@ test('Giriş yap: the permission is read once per session while signin is pendin
 test('Giriş yap -> Screen 2: the city chip is pre-selected from the profile region (regions only)', () => {
   expect(src).toMatch(/<DutyAlertsScreen [^>]*initialCity=\{REGIONS\.includes\(profile\?\.region\) \? profile\.region : null\}/)
   const duty = fs.readFileSync(path.join(__dirname, '..', 'screens', 'DutyAlertsScreen.js'), 'utf8')
-  expect(duty).toMatch(/initialCity = null \}\) \{\s*const \[city, setCity\] = useState\(initialCity\)/)
+  expect(duty).toMatch(/initialCity = null, direct, covered = false \}\) \{\s*const \[city, setCity\] = useState\(initialCity\)/)
 })
 
 test('a signin hand-off shows the spinner, not the Home skeleton, while the profile loads', () => {
@@ -191,7 +191,7 @@ test("'nicosia' is a read fallback only: never written, never a device region or
 const homeSrc = fs.readFileSync(path.join(__dirname, '..', 'screens', 'HomeScreen.js'), 'utf8')
 
 test('tour chip sits below the Nöbetçi/Acil tiles, never above them', () => {
-  const tiles = at(homeSrc, '<View ref={dutyBannerRef} collapsable={false} style={s.rWidgets}>', 'tiles row')
+  const tiles = at(homeSrc, '<View ref={dutyBannerRef} collapsable={false} style={[s.rWidgets', 'tiles row')
   const emergency = at(homeSrc, '<EmergencyTile ', 'emergency tile')
   const chip = at(homeSrc, '<TourChip ', 'tour chip')
   expect(chip).toBeGreaterThan(emergency)
@@ -206,7 +206,7 @@ test('Make Home yours hides while @trnc_tour_chip is armed; App passes the raw s
 
 test('second offer: copy fixed at decision (device city, else profile region, else short with no fix); short copy only with no home city and no fix', () => {
   const b = fnBody('maybeOfferDutyAgain')
-  expect(b).toMatch(/\[, homeCity\]\] = await AsyncStorage\.multiGet\(\[KEY_DUTY_OFFER, KEY_REOFFER, KEY_ONBOARDED, KEY_CITY_HOME\]\)/)
+  expect(b).toMatch(/\[, homeCity\], \[, directRaw\], \[, deniedOnceRaw\]\] = await AsyncStorage\.multiGet\(\[KEY_DUTY_OFFER, KEY_REOFFER, KEY_ONBOARDED, KEY_CITY_HOME, KEY_DIRECT, KEY_NOTIF_DENIED_ONCE\]\)/)
   expect(b).toContain('const reofferHomeRegion = homeCity ?? (REGIONS.includes(profile?.region) ? profile.region : null)')
   expect(at(b, 'setReofferNoCityCopy(reofferNoCity({ home: reofferHomeRegion, hasFix: !!userLocation }))', 'copy')).toBeLessThan(at(b, 'setDutyReoffer(variant)', 'show'))
   expect(src).toMatch(/<DutyReofferSheet [^>]*noCity=\{reofferNoCityCopy\}/)
@@ -269,6 +269,7 @@ test('weather invoke has a timeout and a failure still clears the key; weather d
   const fn = fnBody('fetchWeather')
   expect(fn).toContain("supabase.functions.invoke('weather', { body: { lat: wLat, lon: wLon }, timeout: 8000 })")
   expect(fn).toContain('weatherKeyRef.current = null')
+  expect(fn).toContain('setWeatherData({ ...weatherJson, point: { latitude: wLat, longitude: wLon } })')
   const body = loadEffectBody()
   expect(at(body, 'setLoading(false)\n      await fetchWeather(', 'loading before weather')).toBeGreaterThan(0)
 })
@@ -290,4 +291,110 @@ test('45 s safety net: a held (loading || !profile) routes to ProfileLoadFailedS
   expect(rp).toContain('setLoading(true)')
   expect(rp).toContain('setRetryCount(c => c + 1)')
   expect(src.indexOf('const [loadStalledUid')).toBeLessThan(selectorStart)
+})
+
+// --- Android 13+: Screen 2 asks the phone's own question (utils/directPushAsk.js) ---
+
+test('enableDutyPush is the channel step, the permission, then the time-boxed registration; the direct asker reuses the pieces', () => {
+  const b = fnBody('enableDutyPush')
+  expect(at(b, 'await prepareDutyChannel()', 'channel')).toBeLessThan(at(b, 'requestNotifications()', 'ask'))
+  expect(at(b, 'requestNotifications()', 'ask')).toBeLessThan(at(b, 'await registerDutyPush()', 'register'))
+  expect(b).toContain("if (status !== 'granted') return false")
+  expect(fnBody('prepareDutyChannel')).toContain("setNotificationChannelAsync('default'")
+  const reg = fnBody('registerDutyPush')
+  expect(reg).toContain('getExpoPushTokenAsync')
+  expect(reg).toContain('Promise.race([register, new Promise(r => { timer = setTimeout(r, DUTY_PUSH_WAIT_MS) })])')
+  const d = fnBody('directAsker')
+  for (const dep of ['storage: AsyncStorage', 'prepare: prepareDutyChannel', 'request: requestNotifications', 'deniedOnce: wasDeniedOnce', 'markDenied: markDeniedOnce',
+    'register: registerDutyPush', 'onMarker: setDutyDirect', 'onOffer: rememberDutyOffer', 'log: logOnboardingEvent', 'now: Date.now'])
+    expect(d).toContain(dep)
+})
+
+test('KEY_DIRECT is read with the other keys at mount, held in state BEFORE pending, and feeds the routing; Screen 2 gets the asker only on Android 13+', () => {
+  const i = at(src, 'AsyncStorage.getItem(KEY_DIRECT),', 'mount read')
+  const then = src.slice(i, src.indexOf('setOnbPending(pendingVal ?? null)', i))
+  expect(then).toContain('setDutyDirect(parseDirect(directVal))')
+  expect(src).toMatch(/decideOnboardingStep\(\{[^}]*directStarted: dutyDirect != null,\n\s*\}\)/)
+  expect(at(src, 'const [dutyDirect, setDutyDirect]', 'state')).toBeLessThan(selectorStart)
+  expect(src).toMatch(/<DutyAlertsScreen [^>]*\n\s*covered=\{splashUp\}/)
+  expect(at(src, 'const splashUp =', 'splashUp')).toBeLessThan(selectorStart)
+  expect(src).toMatch(/<DutyAlertsScreen [^>]*direct=\{asksDirectly\(\{ os: Platform\.OS, version: Platform\.Version \}\) \? directAsker\(\) : undefined\}/)
+})
+
+test('the second offer reads the direct marker and the clock', () => {
+  const b = fnBody('maybeOfferDutyAgain')
+  expect(b).toContain('direct: parseDirect(directRaw), now: Date.now(), deniedOnce: deniedOnceRaw === \'true\'')
+  expect(b).toContain('KEY_NOTIF_DENIED_ONCE')
+})
+
+describe('new Home layout: the floating Oli bubble', () => {
+  const finalContent = () => at(src, '        {content}\n      </View>', 'final return content')
+  test('mounted once, in the final return: after content, before the policy notice and the Oli sheets', () => {
+    expect(src.match(/<OliBubble\b/g)).toHaveLength(1)
+    const bubble = at(src, '<OliBubble ', 'bubble')
+    expect(bubble).toBeGreaterThan(finalContent())
+    expect(bubble).toBeLessThan(src.indexOf('<PolicyUpdateNotice', finalContent()))
+    expect(bubble).toBeLessThan(src.indexOf('<OliSearchSheet', finalContent()))
+  })
+  test('stays mounted through the tutorial, visible on its own step only', () => {
+    expect(src).toMatch(/const bubbleHome = HOME_LAYOUT && REDESIGN && customerHubBase && activeTab === 'home' && homeHubShown/)
+    expect(src).toMatch(/\{inTabShell && bubbleHome && !cityWelcomeVisible && !homeCityAskVisible && \(\s*<OliBubble/)
+    expect(src).toMatch(/coach=\{showCoachMarks \? \(coachSteps\[coachStep\]\?\.oli \? 'show' : 'hide'\) : null\}/)
+    expect(src).toMatch(/body: t\('hrCoachOliBody', lang\), oli: true/)
+    expect(src).toMatch(/onStep=\{setCoachStep\}/)
+  })
+  test('the bar narrows on the same condition, read from values above the selector', () => {
+    expect(src).toMatch(/<FloatingTabBar[\s\S]{0,200}besideBubble=\{bubbleHome\}/)
+    for (const decl of ['const [homeHubShown', 'const bubbleHome =']) expect(at(src, decl, decl)).toBeLessThan(selectorStart)
+    expect(src).toMatch(/onHubShown=\{setHomeHubShown\}/)
+  })
+  // Runs App.js's own resume check and Home prop, on stand-in setters.
+  const resume = async decision => {
+    const start = at(src, 'const check = async trigger => {', 'check')
+    const body = src.slice(start, at(src.slice(start), '\n    }\n', 'end of check') + start + 6)
+    const state = { cityNow: 'kyrenia', liveRegion: 'kyrenia' }
+    const check = new Function('evaluateCityWelcome', 'setDetectedRegion', 'setLiveRegion', 'setCityNow', 'fetchWeather', 'setCityWelcome',
+      `const cancelled = false\n${body}\nreturn check`)(
+      async () => decision, () => {}, v => { state.liveRegion = v }, v => { state.cityNow = v }, () => {}, () => {})
+    await check('foreground')
+    const expr = src.match(/\n +liveRegion=\{(.*)\}\n/)[1]
+    const oldFix = { latitude: 35.34, longitude: 33.32 }
+    const shown = new Function('locationDenied', 'cityNow', 'liveRegion', 'userLocation', 'resolveRegion', `return (${expr})`)(
+      false, state.cityNow, state.liveRegion, oldFix, () => 'kyrenia')
+    return { shown, kept: state.liveRegion }
+  }
+  test('"You are in" follows a resume with a fix in the TRNC', async () => {
+    expect((await resume({ region: 'famagusta', coords: {}, show: false })).shown).toBe('famagusta')
+  })
+  test('"You are in" goes on a resume with a fix outside the TRNC', async () => {
+    expect((await resume({ region: null, coords: { latitude: 34.9, longitude: 33.6 }, show: false })).shown).toBeNull()
+  })
+  test('"You are in" goes on a resume with no fix, while today\'s Home keeps the district', async () => {
+    expect(await resume({ region: null, coords: null, show: false })).toEqual({ shown: null, kept: 'kyrenia' })
+  })
+  test('each new fix sets the district, declared above the selector', () => {
+    expect(src).toMatch(/useEffect\(\(\) => \{ if \(userLocation\) setCityNow\(resolveRegion\(userLocation\.latitude, userLocation\.longitude\)\) \}, \[userLocation\]\)/)
+    expect(at(src, 'const [cityNow, setCityNow]', 'cityNow')).toBeLessThan(selectorStart)
+  })
+  test('declining "turn on location" is not an unhandled rejection', () => {
+    expect(src).toMatch(/const loc = await askedFix\(Location\.Accuracy\.Balanced\)\.catch\(\(\) => null\)/)
+  })
+  test('a location tap the OS will not answer opens Settings on that same tap', () => {
+    expect(src).toMatch(/if \(r\.status !== 'granted' && !r\.asked && !r\.canAskAgain\) \{ Linking\.openSettings\(\)/)
+  })
+  test('the Oli tutorial ring is round under the new layout only; other steps keep 14', () => {
+    expect(src).toMatch(/oli: true, ringRadius: HOME_LAYOUT \? radii\.pill : undefined/)
+    expect(src).toMatch(/import \{[^}]*\bradii\b[^}]*\} from '\.\/constants\/theme'/)
+    const coach = fs.readFileSync(path.join(__dirname, '..', 'screens', 'TutorialCoachMarks.js'), 'utf8')
+    expect(coach).toMatch(/ringRadius = 14 \} = cur/)
+    expect(coach).toMatch(/\{HOME_LAYOUT && \(\s*<View testID="coach-round-cutout"/)
+    expect(coach).toMatch(/\(HOME_LAYOUT && layer\) \|\| win/)
+    expect(coach).toMatch(/s\.ring, \{[^}]*borderRadius: ringRadius \}/)
+  })
+  test('the bubble saves its own position, never the docked-bar one', () => {
+    const bubble = fs.readFileSync(path.join(__dirname, '..', 'components', 'home', 'redesign', 'OliBubble.js'), 'utf8')
+    const key = bubble.match(/OLI_BUBBLE_POS_KEY = '([^']+)'/)[1]
+    expect(key).not.toBe('@trnc_oli_pos')
+    expect(bubble).not.toMatch(/AsyncStorage\.\w+\('@trnc_oli_pos'/)
+  })
 })

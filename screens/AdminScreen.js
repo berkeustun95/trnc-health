@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { searchMatch } from '../utils/searchFold'
+import { HIDE_KINDS, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchOr, splitByDate } from '../utils/adminEventHide'
 import {
   View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
   Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl, Keyboard,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import SplashStatusBar from '../components/SplashStatusBar'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
@@ -16,22 +17,36 @@ import { t, LANGUAGES, dateLocale } from '../constants/i18n'
 import { ADMIN_LANG } from '../constants/adminLang'
 import { storageObjectPath } from '../utils/facilityUtils'
 import { addBackListener } from '../utils/backHandler'
-import { invalidateBlockedTerms } from '../utils/profanity'
+import { invalidateBlockedTerms, moderationErrorKey } from '../utils/profanity'
 import { normalizeForModeration } from '../utils/moderationNormalize'
 import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
-import { MARKETPLACE } from '../constants/redesign'
+import { MARKETPLACE, EVENTS_ORGANISER, CHECKIN_DRAW, CHECKIN_QUESTIONS } from '../constants/redesign'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { EATERY_DAYS, HOURS_DEFAULT, hoursToForm, formToHours, hoursFormValid, hoursFormChanged, formatTimeInput, hoursDayHint, nicosiaDate } from '../constants/eatery'
 import { ConfirmDialog } from '../components/ui'
 import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import RentalFirmsTab from '../components/AdminRentalFirms'
+import OrdersTab from '../components/admin/OrdersTab'
+import ToolTabs from '../components/admin/ToolTabs'
 import AdminHome from '../components/admin/AdminHome'
+import PreviewsSection from '../components/admin/PreviewsSection'
 import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
 import { loadPendingItems, nextReadSeq, countApplier, decideFromReport } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
+import EventsOrganiserSettings from '../components/admin/EventsOrganiserSettings'
+import EventsPlaceTools from '../components/admin/EventsPlaceTools'
+import WeeklyDraw from '../components/admin/WeeklyDraw'
+import HistoryQuestions from '../components/admin/HistoryQuestions'
+import OrganiserReviewList from '../components/admin/OrganiserReviewList'
+import OrganiserAdminRowActions from '../components/admin/OrganiserAdminRowActions'
+import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
+import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
+import OrganiserNotice from '../components/admin/OrganiserNotice'
+import useOrganiserSheetBack from '../components/admin/useOrganiserSheetBack'
+import { eventRowActions, closeAnywayNotice } from '../utils/organiserReviewActions'
 import UsersPanel from '../components/admin/UsersPanel'
 import GlobalSearch from '../components/admin/GlobalSearch'
 import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
@@ -109,7 +124,7 @@ const ROLES = ['customer', 'admin']
 // Turning a partner OFF still needs no SQL at all: MODULE_FLAGS.homeServices over OTA.
 const TABS = ['Dashboard', 'Reports', 'Changes', 'Claims', 'Providers', 'Credentials', 'Facilities', 'Duty', 'Users', 'Broadcast', 'Events', 'Properties', 'Agents',
   'HomeServices',
-  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', 'Rental', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'DataJobs', 'Moderation']
+  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', 'Rental', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'Orders', ...(CHECKIN_DRAW ? ['WeeklyDraw'] : []), ...(CHECKIN_QUESTIONS ? ['HistoryQuestions'] : []), 'DataJobs', 'Moderation']
 
 function newUuid() {
   try {
@@ -1491,13 +1506,14 @@ function DutyTab({ lang }) {
     setSwapError(null)
   }
 
-  async function reloadEntries() {
-    const { data } = await supabase
+  async function reloadEntries(saved) {
+    const { data, error } = await supabase
       .from('duty_list')
       .select('id, name, address, phone, region, open_from, open_until')
       .eq('duty_date', swapDate)
       .order('region').order('name')
-    setDutyEntries(data ?? [])
+    if (!error) setDutyEntries(data ?? [])
+    else if (saved) setDutyEntries(list => list.map(e => (e.id === saved.id ? { ...e, ...saved } : e)))
   }
 
   // One request id per swap: a retry of a failed notification re-sends the same id, so the server ledger answers "already sent" rather than sending twice.
@@ -1527,6 +1543,8 @@ function DutyTab({ lang }) {
       const code = error ? (error.code === '42501' ? 'not_admin' : null) : data?.error
       const key = SWAP_ERROR_KEYS[code]
       setSwapError(key ? t(key, lang) : t('adminSwapErrGeneric', lang).replace('{error}', error ? (error.message || error.code || 'network') : (code ?? 'unknown')))
+      // A lost answer may still have saved: show what the roster says now.
+      if (error) await reloadEntries()
       setSwapping(false)
       return
     }
@@ -1540,7 +1558,7 @@ function DutyTab({ lang }) {
       warn: data.coords_missing ? t('adminSwapCoordsMissing', lang).replace('{name}', data.row?.name ?? swapSelectedName) : null,
     })
     setSwapNote(null)
-    await reloadEntries()
+    await reloadEntries(data.row)
     await sendSwapPush(target.id, swapReqId.current, swapTest)
     setSwapping(false)
   }
@@ -2172,16 +2190,30 @@ function UsersTab() {
   )
 }
 
+const CHANGE_FIELD_LABELS = {
+  phone: 'Phone', address: 'Address', opening_hours: 'Opening Hours',
+  description: 'About', languages: 'Languages',
+}
+
 function formatVal(val) {
   if (val == null || val === '') return '(empty)'
   if (Array.isArray(val)) return val.join(', ')
   return String(val)
 }
 
+// Live languages are a list and proposed ones a comma text, so both are compared as the same set of names.
+function comparable(field, val) {
+  if (field !== 'languages') return String(val ?? '').trim()
+  return (Array.isArray(val) ? val : String(val ?? '').split(',')).map(l => l.trim()).filter(Boolean).sort().join(', ')
+}
+
+// A field the request does not carry is not touched by an approve, so it is not a change either.
+const isChanged = (field, current, proposed) =>
+  proposed?.[field] !== undefined && comparable(field, current?.[field]) !== comparable(field, proposed[field])
+
 function DiffRow({ field, current, proposed }) {
-  const cur = current?.[field] ?? null
-  const prop = proposed?.[field] ?? null
-  if (JSON.stringify(cur) === JSON.stringify(prop)) return null
+  const cur = current?.[field]
+  const prop = proposed?.[field]
   return (
     <View style={s.diffRow}>
       <Text style={s.diffField}>{CHANGE_FIELD_LABELS[field] ?? field}</Text>
@@ -2192,71 +2224,113 @@ function DiffRow({ field, current, proposed }) {
   )
 }
 
-function ChangesTab() {
+// null when the write changed a row, else why it did not, in a sentence an admin can read. Zero rows with no error is a
+// failure too: that is what a write refused by RLS looks like (see updateOrAlert).
+async function saveProblem(write) {
+  const inWords = message => /network request failed/i.test(message) ? 'No connection to the server.' : message
+  try {
+    const { data, error } = await write()
+    if (!error) return data?.length ? null : 'The database changed nothing.'
+    if (moderationErrorKey(error)) return 'The word filter stopped it: the text in this request has a blocked word or payment details.'
+    return inWords(error.message) || 'The server refused it without saying why.'
+  } catch (e) { return inWords(e?.message) || 'No answer from the server.' }
+}
+
+// Names are a help only: without them a request still shows, with the start of the provider's id.
+async function providerNames(ids) {
+  if (!ids.length) return {}
+  try {
+    const { data } = await supabase.from('profiles').select('id, full_name').in('id', ids)
+    return Object.fromEntries((data ?? []).map(p => [p.id, p]))
+  } catch { return {} }
+}
+
+export function ChangesTab() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [actionLoading, setActionLoading] = useState(null)
   const [rejectTarget, setRejectTarget] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const { data } = await supabase
-      .from('facility_change_requests')
-      .select('id, facility_id, provider_id, proposed_changes, created_at, facilities(name, phone, address, opening_hours, description, languages)')
-      .eq('status', 'pending')
-      .order('created_at')
-    const rows = data ?? []
-    const ids = [...new Set(rows.map(r => r.provider_id).filter(Boolean))]
-    const { data: profilesData } = ids.length
-      ? await supabase.from('profiles').select('id, full_name').in('id', ids)
-      : { data: [] }
-    const pm = Object.fromEntries((profilesData ?? []).map(p => [p.id, p]))
-    setRequests(rows.map(r => ({ ...r, _provider: pm[r.provider_id] })))
+    setFailed(false)
+    try {
+      const { data, error } = await supabase
+        .from('facility_change_requests')
+        .select('id, facility_id, provider_id, proposed_changes, created_at, facilities(name, phone, address, opening_hours, description, languages)')
+        .eq('status', 'pending')
+        .order('created_at')
+      if (error) throw error
+      const rows = data ?? []
+      const names = await providerNames([...new Set(rows.map(r => r.provider_id).filter(Boolean))])
+      setRequests(rows.map(r => ({ ...r, _provider: names[r.provider_id] })))
+    } catch { setFailed(true) }
     setLoading(false)
   }, [])
 
   useEffect(() => { load() }, [load])
 
+  // The decision is already saved here, so a message that cannot be sent is not a failed save.
+  async function tellProvider(req, title, body) {
+    try {
+      const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
+      if (p?.push_token) await sendPushNotification(p.push_token, title, body)
+      await recordNotification(req.provider_id, title, body)
+    } catch (e) { console.warn('tellProvider failed:', e?.message) }
+  }
+
   async function approve(req) {
     setActionLoading(req.id)
-    const changes = { ...req.proposed_changes }
-    if (typeof changes.languages === 'string') {
-      changes.languages = changes.languages.split(',').map(l => l.trim()).filter(Boolean)
-    }
-    const { error } = await supabase
-      .from('facilities')
-      .update(changes)
-      .eq('id', req.facility_id)
-    if (error) {
-      setActionLoading(null)
-      Alert.alert('Approval failed', error.message)
-      return
-    }
-    await supabase.from('facility_change_requests').update({ status: 'approved' }).eq('id', req.id)
-    const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
-    const title = 'Changes approved'
-    const body = `Your updates to ${req.facilities?.name ?? 'your facility'} are now live.`
-    if (p?.push_token) await sendPushNotification(p.push_token, title, body)
-    await recordNotification(req.provider_id, title, body)
-    load()
-    setActionLoading(null)
+    try {
+      const changes = { ...req.proposed_changes }
+      if (typeof changes.languages === 'string') {
+        changes.languages = changes.languages.split(',').map(l => l.trim()).filter(Boolean)
+      }
+      const notLive = await saveProblem(() => supabase.from('facilities').update(changes).eq('id', req.facility_id).select('id'))
+      if (notLive) {
+        Alert.alert('Approval not saved', `${notLive}\n\nThe request is still in the list and the provider was not told. Try again.`)
+        return
+      }
+      const notClosed = await saveProblem(() => supabase.from('facility_change_requests').update({ status: 'approved' }).eq('id', req.id).select('id'))
+      if (notClosed) {
+        Alert.alert('Approval only half saved', `${notClosed}\n\nThe new details are live, but the request is still in the list and the provider was not told. Approve it again to finish.`)
+        load()
+        return
+      }
+      await tellProvider(req, 'Changes approved', `Your updates to ${req.facilities?.name ?? 'your facility'} are now live.`)
+      load()
+    } finally { setActionLoading(null) }
   }
 
   async function reject(req, reason) {
     setActionLoading(req.id)
-    await supabase.from('facility_change_requests').update({ status: 'rejected', rejection_reason: reason || null }).eq('id', req.id)
-    const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
-    const title = 'Changes not approved'
-    const body = reason
-      ? `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved: ${reason}`
-      : `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved. Contact us for details.`
-    if (p?.push_token) await sendPushNotification(p.push_token, title, body)
-    await recordNotification(req.provider_id, title, body)
-    setActionLoading(null)
-    load()
+    try {
+      const notSaved = await saveProblem(() => supabase.from('facility_change_requests').update({ status: 'rejected', rejection_reason: reason || null }).eq('id', req.id).select('id'))
+      if (notSaved) {
+        Alert.alert('Rejection not saved', `${notSaved}\n\nThe request is still in the list and the provider was not told. Try again.`)
+        return
+      }
+      await tellProvider(req, 'Changes not approved', reason
+        ? `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved: ${reason}`
+        : `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved. Contact us for details.`)
+      load()
+    } finally { setActionLoading(null) }
   }
 
   if (loading) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
+
+  if (failed) {
+    return (
+      <View style={[s.center, { padding: 24 }]}>
+        <Text style={[s.cardTitle, { textAlign: 'center' }]}>Pending changes could not be loaded</Text>
+        <Text style={[s.cardSub, { textAlign: 'center', marginTop: 4, marginBottom: 16 }]}>Check your connection and try again.</Text>
+        <TouchableOpacity style={[s.ghostBtn, { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 20 }]} onPress={load} accessibilityRole="button">
+          <Text style={s.ghostBtnText}>Try again</Text>
+        </TouchableOpacity>
+      </View>
+    )
+  }
 
   return (
     <ScrollView contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
@@ -2266,6 +2340,7 @@ function ChangesTab() {
         : requests.map(req => {
           const facility = req.facilities ?? {}
           const isLoading = actionLoading === req.id
+          const changed = Object.keys(CHANGE_FIELD_LABELS).filter(f => isChanged(f, facility, req.proposed_changes))
           return (
             <View key={req.id} style={s.card}>
               <View style={[s.cardRow, { justifyContent: 'space-between', marginBottom: 4 }]}>
@@ -2275,7 +2350,8 @@ function ChangesTab() {
               <Text style={[s.cardSub, { marginBottom: 12 }]}>
                 by {req._provider?.full_name || req.provider_id?.slice(0, 8)}
               </Text>
-              {Object.keys(CHANGE_FIELD_LABELS).map(field => (
+              {changed.length === 0 && <Text style={s.cardSub}>Nothing is different from what is live now.</Text>}
+              {changed.map(field => (
                 <DiffRow key={field} field={field} current={facility} proposed={req.proposed_changes} />
               ))}
               <View style={[s.cardRow, { marginTop: 14, gap: 8 }]}>
@@ -2557,8 +2633,70 @@ function eventCategoryLabel(key) {
   return EVENT_CATEGORIES.find(c => c.key === key)?.label ?? 'Other'
 }
 
-function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDelete, onSetCategory }) {
+// Events 2A: "Gizle" asks first and stores why. Defined outside EventsTab so typing in the list never remounts it.
+function HideEventModal({ event, onConfirm, onCancel }) {
+  const [kind, setKind] = useState('iptal')
+  const [busy, setBusy] = useState(false)
+  // The Modal draws under Android's navigation bar; without the inset Cancel and Gizle sit half behind it (seen on the S20, 20 Dec).
+  const { bottom } = useSafeAreaInsets()
+  useEffect(() => { if (event) { setKind('iptal'); setBusy(false) } }, [event])
+  async function confirm() { setBusy(true); await onConfirm(event, kind); setBusy(false) }
+  return (
+    <Modal visible={event != null} transparent animationType="fade" onRequestClose={onCancel}>
+      <TouchableOpacity style={s.rejectOverlay} activeOpacity={1} onPress={busy ? undefined : onCancel}>
+        <TouchableOpacity style={[s.rejectSheet, { paddingBottom: 36 + bottom }]} activeOpacity={1}>
+          <Text style={s.rejectTitle}>Hide "{event?.title}"?</Text>
+          <Text style={s.rejectSub}>It stops showing in the app. You can show it again from Gizlenen. Why?</Text>
+          {HIDE_KINDS.map(k => (
+            <TouchableOpacity key={k.key} onPress={() => setKind(k.key)} style={[s.cardRow, { paddingVertical: 10 }]}
+              accessibilityRole="radio" accessibilityState={{ checked: kind === k.key }}>
+              <Ionicons name={kind === k.key ? 'radio-button-on' : 'radio-button-off'} size={22} color={kind === k.key ? colors.primary : colors.textSecondary} />
+              <Text style={[s.cardTitle, { marginLeft: 10 }]}>{k.label}</Text>
+            </TouchableOpacity>
+          ))}
+          <View style={s.rejectBtnRow}>
+            <TouchableOpacity style={s.rejectCancelBtn} onPress={onCancel} disabled={busy}>
+              <Text style={s.rejectCancelText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.rejectConfirmBtn} onPress={confirm} disabled={busy}>
+              <Text style={s.rejectConfirmText}>{busy ? 'Hiding…' : 'Gizle'}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  )
+}
+
+function HiddenLine({ hide, names }) {
+  const who = hide.legacy ? 'database (migration)' : (names[hide.by] || 'admin')
+  const when = hide.legacy ? hide.text.replace(/^.*hidden /, '') : eventWhen(hide.at.toISOString())
+  return (
+    <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>
+      Hidden: {hide.label} · {when} · {who}
+    </Text>
+  )
+}
+
+const EVENT_FILTERS = [
+  { key: 'pending', label: 'Pending' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'hidden', label: 'Gizlenen' },
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'all', label: 'All' },
+]
+const EVENT_COLS = 'id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at, source'
+const UP_LIMIT = 300
+const PAST_LIMIT = 100
+
+function eventWhen(iso) {
+  const d = new Date(iso)
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDelete, onSetCategory, onRemove, onDeleteNow }) {
   if (!event) return null
+  const act = eventRowActions(event)
 
   const fmt = (iso, withTime) => iso
     ? new Date(iso).toLocaleString('en-GB', {
@@ -2663,19 +2801,22 @@ function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDele
           ) : null}
 
           <View style={[s.rowActions, { marginLeft: 0, marginTop: 4 }]}>
-            {event.status !== 'approved' && (
+            {act.approve && (
               <TouchableOpacity style={s.ghostBtn} onPress={() => onApprove(event.id)}>
                 <Text style={s.ghostBtnText}>Approve</Text>
               </TouchableOpacity>
             )}
-            {event.status !== 'rejected' && (
+            {act.reject && (
               <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onReject(event)}>
                 <Text style={s.dangerGhostText}>Reject</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onDelete(event.id)}>
-              <Text style={s.dangerGhostText}>Delete</Text>
-            </TouchableOpacity>
+            {act.directDelete && (
+              <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onDelete(event.id)}>
+                <Text style={s.dangerGhostText}>Delete</Text>
+              </TouchableOpacity>
+            )}
+            {act.organiser && <OrganiserAdminRowActions item={event} remove={act.remove} onRemove={onRemove} onDeleteNow={onDeleteNow} />}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -2683,33 +2824,124 @@ function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDele
   )
 }
 
-function EventsTab() {
+export function EventsTab({ openAt }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('pending')
+  const [query, setQuery] = useState('')
+  const [term, setTerm] = useState('')
+  const [shown, setShown] = useState(null)
+  const [hiderNames, setHiderNames] = useState({})
   const [rejectTarget, setRejectTarget] = useState(null)
   const [detailTarget, setDetailTarget] = useState(null)
+  const [hideTarget, setHideTarget] = useState(null)
+  const [removeT, setRemoveT] = useState(null)
+  const [deleteT, setDeleteT] = useState(null)
+  const [sheetBusy, setSheetBusy] = useState(false)
+  const [notices, setNotices] = useState([])
+  const noticeId = useRef(0)
+  const listRef = useRef(null)
+  const seenOpenAt = useRef(openAt)
+  const [reviewKey, setReviewKey] = useState(0)   // bumped when this tab's own sheet finished or was closed anyway: the organiser list above reads again
+  useOrganiserSheetBack(!!removeT || !!deleteT, sheetBusy, () => { setRemoveT(null); setDeleteT(null) })
+  const rowActions = item => eventRowActions(item, { hideable: canHide(item), showable: canShow(item), hidden: isHiddenEvent(item) })
+  const openRemove = ev => { setDetailTarget(null); setRemoveT({ live: true, id: ev.id, title: ev.title }) }
+  const openDeleteNow = ev => { setDetailTarget(null); setDeleteT({ id: ev.id, title: ev.title }) }
+
+  useEffect(() => {
+    const id = setTimeout(() => setTerm(query.trim()), 300)
+    return () => clearTimeout(id)
+  }, [query])
 
   const load = useCallback(async () => {
     setLoading(true)
-    let query = supabase
-      .from('events')
-      .select('id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at')
-      .order('created_at', { ascending: false })
-    if (filter !== 'all') query = query.eq('status', filter)
-    const { data } = await query
-    const rows = data ?? []
+    const or = searchOr(term)
+    const base = () => {
+      let q = supabase.from('events').select(EVENT_COLS, { count: 'exact' })
+      if (or) q = q.or(or)
+      return q
+    }
+    const nowIso = new Date().toISOString()
+    const scoped = () => {
+      const q = base()
+      if (filter === 'hidden' || filter === 'rejected') return q.eq('status', 'rejected')
+      return filter === 'all' ? q : q.eq('status', filter)
+    }
+    // Three reads: not started yet, started but still running, started. The last two overlap; each row is kept once.
+    const [up, running, past] = await Promise.all([
+      scoped().gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+      scoped().lt('start_date', nowIso).gte('end_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+      scoped().lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
+    ])
+    const seen = new Set()
+    let rows = [...(up.data ?? []), ...(running.data ?? []), ...(past.data ?? [])].filter(e => !seen.has(e.id) && seen.add(e.id))
+    const total = (up.count ?? 0) + (past.count ?? 0)
+    const received = rows.length
+    if (filter === 'hidden') rows = rows.filter(isHiddenEvent)
+    if (filter === 'rejected') rows = rows.filter(e => !isHiddenEvent(e))
+    // The server wildcard is loose on Turkish letters; this keeps only real matches.
+    if (term) rows = rows.filter(e => searchMatch([e.title, e.organizer_name, e.location].filter(Boolean).join(' '), term))
     // organizer_id is private; admins get contact through the admin-only RPC
     let byEvent = {}
     if (rows.length) {
       const { data: orgs } = await supabase.rpc('admin_event_organizers', { p_ids: rows.map(e => e.id) })
       byEvent = Object.fromEntries((orgs ?? []).map(o => [o.event_id, { full_name: o.full_name, phone: o.phone }]))
     }
+    const hiders = [...new Set(rows.map(e => parseHide(e.rejection_reason)?.by).filter(Boolean))]
+    if (hiders.length) {
+      const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', hiders)
+      setHiderNames(Object.fromEntries((ps ?? []).map(p => [p.id, p.full_name])))
+    }
     setEvents(rows.map(e => ({ ...e, profiles: byEvent[e.id] ?? null })))
+    setShown(total > received ? { received, total } : null)
     setLoading(false)
-  }, [filter])
+  }, [filter, term])
 
   useEffect(() => { load() }, [load])
+
+  // The alert was tapped while this tab was already open: nothing remounts (a running decision must survive), so read the organiser list again and show it.
+  useEffect(() => {
+    if (openAt === seenOpenAt.current) return
+    seenOpenAt.current = openAt
+    setReviewKey(k => k + 1)
+    listRef.current?.scrollToOffset({ offset: 0, animated: false })
+  }, [openAt])
+
+  // Every result line of this tab goes through here: a sticky one (a warning) stays until dismissed, whatever comes after it; a normal one never removes a warning.
+  const addNotice = useCallback(n => {
+    const id = ++noticeId.current
+    setNotices(list => [{ message: n.message, sticky: n.sticky === true, id }, ...list.filter(x => x.sticky)])
+  }, [])
+
+  // "Close anyway" on a stuck Remove / Delete: the sheet is shut, both lists read again, then a sticky line from a fresh read
+  function closedAnyway(target) {
+    load(); setReviewKey(k => k + 1)
+    closeAnywayNotice(supabase, target).then(r => addNotice({ message: r.message, sticky: true }))
+  }
+
+  async function hideEvent(ev, kind) {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { Alert.alert('Could not hide', 'No signed-in session.'); return }
+    const { error } = await supabase.from('events')
+      .update({ status: 'rejected', rejection_reason: buildHideReason(kind, new Date(), user.id) })
+      .eq('id', ev.id).eq('status', 'approved')
+    if (error) { Alert.alert('Could not hide', error.message); return }
+    setHideTarget(null)
+    setDetailTarget(null)
+    load()
+  }
+
+  function showEvent(ev) {
+    Alert.alert(`Show "${ev.title}" again?`, 'It shows in the app again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Göster', onPress: async () => {
+        const { error } = await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', ev.id).eq('status', 'rejected')
+        if (error) { Alert.alert('Could not show', error.message); return }
+        setDetailTarget(null)
+        load()
+      } },
+    ])
+  }
 
   async function approve(id) {
     await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', id)
@@ -2736,26 +2968,61 @@ function EventsTab() {
     ])
   }
 
+  const { up, past } = splitByDate(events, Date.now())
+  const listData = [
+    ...(up.length ? [{ _h: `Upcoming (${up.length})` }, ...up] : []),
+    ...(past.length ? [{ _h: `Past (${past.length})` }, ...past] : []),
+  ]
+
   return (
     <View style={{ flex: 1 }}>
-      <View style={[s.chipRow, { marginBottom: 12 }]}>
-        {['pending', 'approved', 'rejected', 'all'].map(f => (
-          <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>
-            <Text style={[s.chipText, filter === f && s.chipTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {loading
-        ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
-        : (
+          {notices.length > 0 && (
+            <ScrollView style={{ flexGrow: 0, flexShrink: 0, maxHeight: 132 }} contentContainerStyle={{ paddingBottom: 8 }} persistentScrollbar keyboardShouldPersistTaps="handled">
+              {notices.filter(n => n.sticky).length > 1 && <Text style={[s.cardSub, { marginTop: 8 }]}>{`${notices.filter(n => n.sticky).length} warnings`}</Text>}
+              {notices.map(n => <OrganiserNotice key={n.id} notice={n} onDismiss={() => setNotices(list => list.filter(x => x.id !== n.id))} />)}
+            </ScrollView>
+          )}
           <FlatList
-            data={events}
-            keyExtractor={e => e.id}
-            contentContainerStyle={s.listContent}
+            ref={listRef}
+            data={loading ? [] : listData}
+            keyExtractor={e => e.id ?? e._h}
+            contentContainerStyle={[s.listContent, EVENTS_ORGANISER && { paddingBottom: 120 }]}
             showsVerticalScrollIndicator={false}
-            ListEmptyComponent={<SectionEmpty text={`No ${filter} events.`} />}
-            renderItem={({ item }) => (
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <>
+                {EVENTS_ORGANISER && <EventsOrganiserSettings />}
+                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} parentBusy={!!removeT || !!deleteT} onNotice={addNotice} />}
+                {EVENTS_ORGANISER && <EventsPlaceTools />}
+                <View style={[s.chipRow, { marginBottom: 10 }]}>
+                  {EVENT_FILTERS.map(f => (
+                    <TouchableOpacity key={f.key} style={[s.chip, filter === f.key && s.chipActive]} onPress={() => setFilter(f.key)}>
+                      <Text style={[s.chipText, filter === f.key && s.chipTextActive]}>{f.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TextInput
+                  style={[s.input, { marginBottom: 12 }]}
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Search: event, venue, town"
+                  placeholderTextColor={colors.textSecondary}
+                  returnKeyType="search"
+                  autoCorrect={false}
+                  clearButtonMode="while-editing"
+                  accessibilityLabel="Search events"
+                />
+                {shown && (
+                  <Text style={[s.cardSub, { marginBottom: 8 }]}>Showing {shown.received} of {shown.total}. Search to narrow.</Text>
+                )}
+              </>
+            }
+            ListEmptyComponent={loading
+              ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
+              : <SectionEmpty text={term ? `No events match "${term}".` : filter === 'hidden' ? 'No hidden events.' : `No ${filter} events.`} />}
+            renderItem={({ item }) => item._h ? (
+              <Text style={[s.sectionTitle, { marginTop: 8 }]}>{item._h}</Text>
+            ) : (
               <View style={s.card}>
                 <TouchableOpacity
                   activeOpacity={0.7}
@@ -2767,10 +3034,11 @@ function EventsTab() {
                     <Text style={s.cardSub}>{item.organizer_name || item.profiles?.full_name || 'Unknown organiser'}</Text>
                     {item.start_date && (
                       <Text style={[s.cardSub, { marginTop: 2 }]}>
-                        {new Date(item.start_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        {eventWhen(item.start_date)}
                         {' · '}{eventCategoryLabel(item.category)}
                       </Text>
                     )}
+                    {item.location ? <Text style={[s.cardSub, { marginTop: 2 }]} numberOfLines={1}>{item.location}</Text> : null}
                     <Text style={[s.cardSub, { color: colors.primary, marginTop: 4 }]}>Tap to review details ›</Text>
                   </View>
                   <View style={[s.pillGrey, { backgroundColor: eventStatusColor(item.status) + '20', marginLeft: 8 }]}>
@@ -2778,30 +3046,43 @@ function EventsTab() {
                   </View>
                 </TouchableOpacity>
 
-                {item.status === 'rejected' && item.rejection_reason ? (
+                {isHiddenEvent(item) ? (
+                  <HiddenLine hide={parseHide(item.rejection_reason)} names={hiderNames} />
+                ) : item.status === 'rejected' && item.rejection_reason ? (
                   <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>Reason: {item.rejection_reason}</Text>
                 ) : null}
 
                 <View style={[s.rowActions, { marginTop: 10, marginLeft: 0 }]}>
-                  {item.status !== 'approved' && (
+                  {rowActions(item).hide && (
+                    <TouchableOpacity style={s.ghostBtn} onPress={() => setHideTarget(item)} accessibilityLabel={`Hide ${item.title}`}>
+                      <Text style={s.ghostBtnText}>Gizle</Text>
+                    </TouchableOpacity>
+                  )}
+                  {rowActions(item).show && (
+                    <TouchableOpacity style={s.ghostBtn} onPress={() => showEvent(item)} accessibilityLabel={`Show ${item.title}`}>
+                      <Text style={s.ghostBtnText}>Göster</Text>
+                    </TouchableOpacity>
+                  )}
+                  {rowActions(item).approve && (
                     <TouchableOpacity style={s.ghostBtn} onPress={() => approve(item.id)}>
                       <Text style={s.ghostBtnText}>Approve</Text>
                     </TouchableOpacity>
                   )}
-                  {item.status !== 'rejected' && (
+                  {rowActions(item).reject && (
                     <TouchableOpacity style={s.dangerGhostBtn} onPress={() => setRejectTarget(item)}>
                       <Text style={s.dangerGhostText}>Reject</Text>
                     </TouchableOpacity>
                   )}
-                  <TouchableOpacity style={s.dangerGhostBtn} onPress={() => deleteEvent(item.id)}>
-                    <Text style={s.dangerGhostText}>Delete</Text>
-                  </TouchableOpacity>
+                  {rowActions(item).directDelete && (
+                    <TouchableOpacity style={s.dangerGhostBtn} onPress={() => deleteEvent(item.id)}>
+                      <Text style={s.dangerGhostText}>Delete</Text>
+                    </TouchableOpacity>
+                  )}
+                  {rowActions(item).organiser && <OrganiserAdminRowActions item={item} remove={rowActions(item).remove} onRemove={openRemove} onDeleteNow={openDeleteNow} />}
                 </View>
               </View>
             )}
           />
-        )
-      }
 
       <EventDetailModal
         event={detailTarget}
@@ -2811,7 +3092,16 @@ function EventsTab() {
         onReject={ev => { setDetailTarget(null); setRejectTarget(ev) }}
         onDelete={deleteEvent}
         onSetCategory={setCategory}
+        onRemove={openRemove}
+        onDeleteNow={openDeleteNow}
       />
+
+      <OrganiserRemoveSheet visible={!!removeT} target={removeT} onClose={() => setRemoveT(null)} onBusy={setSheetBusy}
+        onDone={(message, o) => { setRemoveT(null); addNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
+      <OrganiserDeleteSheet visible={!!deleteT} target={deleteT} onClose={() => setDeleteT(null)} onBusy={setSheetBusy}
+        onDone={(message, o) => { setDeleteT(null); addNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
+
+      <HideEventModal event={hideTarget} onConfirm={hideEvent} onCancel={() => setHideTarget(null)} />
 
       <RejectModal
         visible={!!rejectTarget}
@@ -5544,10 +5834,16 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
+  const [eventsOpenAt, setEventsOpenAt] = useState(undefined)   // the organiser alert: read the list again, never remount
+  const [ordersOpen, setOrdersOpen] = useState(null)   // { at, view }: which half of Orders Home asked for
   const [pinBusy, setPinBusy] = useState(false)
   // The Reports tab's Open view closes on Back before the shell goes Home (pattern: App.js dovecBackRef).
   const reportsBackRef = useRef(null)
   const usersBackRef = useRef(null)
+  const questionsBackRef = useRef(null)
+  // Set only while History questions is on screen: whatever would leave it asks about unsaved text first, and waits out a write.
+  const questionsLeaveRef = useRef(null)
+  const leaveThen = go => { if (!questionsLeaveRef.current?.(go)) go() }
   // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
   const [kb, setKb] = useState(false)
   const barFootprint = useAdminTabBarFootprint()
@@ -5558,12 +5854,15 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   }, [])
   const navigateTo = t => setTab(t)
   const clearSearch = () => { setSearch(null); setSearchOpen(false); setFromSearch(false); setEntry(null) }
-  const openMore = k => { clearSearch(); setTab(k); setShell('more'); setStatsOpen(false) }
+  const openMore = k => { clearSearch(); setOrdersOpen(null); setTab(k); setShell('more'); setStatsOpen(false) }
+  const openOrders = view => { openMore('Orders'); setOrdersOpen({ at: Date.now(), view }) }
   const goShell = k => { setShell(k); setStatsOpen(false) }
   const tabBarPress = k => {
     if (k === shell) { if (search || searchOpen || fromSearch) { setSearch(null); setSearchOpen(false); setFromSearch(false) } goShell(k); return }
-    if (search || searchOpen || fromSearch) clearSearch()
-    goShell(k)
+    leaveThen(() => {
+      if (search || searchOpen || fromSearch) clearSearch()
+      goShell(k)
+    })
   }
   const backToSearch = () => { setFromSearch(false); setEntry(null); setShell('home'); setSearchOpen(true) }
   const openFromSearch = (k, what) => { setEntry({ ...what, at: Date.now() }); setFromSearch(true); setSearchOpen(false); setStatsOpen(false); setShell(k) }
@@ -5572,11 +5871,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
     if (!openRequest) return
     // A tab switch now would lose an un-copied Restaurant PIN; left unconsumed, the request runs when the lock clears.
     if (pinBusy) return
-    clearSearch()
-    setTab(openRequest.tab)
-    setShell('more')
-    setStatsOpen(false)
-    if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
+    leaveThen(() => {
+      clearSearch()
+      setTab(openRequest.tab)
+      setShell('more')
+      setStatsOpen(false)
+      if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
+      if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)
+    })
     onOpenRequestHandled?.()
   }, [openRequest?.at, pinBusy])
 
@@ -5590,6 +5892,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   useEffect(() => {
     const sub = addBackListener(() => {
       if (pinBusy) return true
+      if (shell === 'more' && questionsBackRef.current?.()) return true
       if (shell === 'reports' && reportsBackRef.current?.()) return true
       if (shell === 'users' && usersBackRef.current?.()) return true
       if (shell !== 'home' && fromSearch) { backToSearch(); return true }
@@ -5660,6 +5963,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onOpenStats={() => setStatsOpen(true)}
             onOpenReports={() => goShell('reports')}
             onOpenMore={openMore}
+            onOpenOrders={openOrders}
             onOpenPartners={() => goShell('partners')}
             onOpenUsers={() => goShell('users')}
             onReportsCount={applyReportsCount.current}
@@ -5676,72 +5980,27 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         {shell === 'more' && (
       <View style={s.container}>
         <View style={s.moreTop}>
-          <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => signOutThisDevice()} accessibilityRole="button" accessibilityLabel="Sign out">
+          <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => leaveThen(() => signOutThisDevice())} accessibilityRole="button" accessibilityLabel="Sign out">
             <Text style={s.signOutText}>Sign out</Text>
           </TouchableOpacity>
         </View>
 
-        {/* TEMPORARY (Slice 2) — admins never reach HomeScreen / the customer module
-            chain, so the Explore module is previewed from here. REMOVE at Slice 5 when
-            the real customer tile ships (gated on MODULE_FLAGS.explore). */}
-        {onShowExplore && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExplore} activeOpacity={0.85}>
-            <Ionicons name="map-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Open Explore (preview)</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Dev-only (utils/exploreReview.js): App.js passes this only when EXPLORE_REVIEW,
-            which a release bundle folds to false. */}
-        {onShowExploreReview && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExploreReview} activeOpacity={0.85}>
-            <Ionicons name="walk-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Keşfet map (review mode)</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Same reason as Explore above: admins never reach the customer module chain, so
-            the dark Student Hub (MODULE_FLAGS.studentHub) is previewed from here. */}
-        {onShowStudentHub && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowStudentHub} activeOpacity={0.85}>
-            <Ionicons name="school-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Open Student Hub (preview)</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Döveç projects (partner, dark until Döveç approves): the customer feed -> project -> enquiry screens, for an admin only. */}
-        {onShowDovec && !!onDovecPreviewLang && (
-          <View style={s.dovecLangRow}>
-            {[{ key: null, label: 'Follow app language' }, ...LANGUAGES].map(l => {
-              const on = (dovecPreviewLang ?? null) === l.key
-              return (
-                <TouchableOpacity key={l.key ?? 'follow'} style={[s.dovecLangChip, on && s.dovecLangChipOn]} onPress={() => onDovecPreviewLang(l.key)}
-                  activeOpacity={0.85} accessibilityRole="button" accessibilityState={{ selected: on }}>
-                  <Text style={[s.dovecLangText, on && s.dovecLangTextOn]}>{l.label}</Text>
-                </TouchableOpacity>
-              )
-            })}
-          </View>
-        )}
-        {onShowDovec && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowDovec} activeOpacity={0.85}>
-            <Ionicons name="business-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Open Döveç projects (preview)</Text>
-          </TouchableOpacity>
-        )}
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
+        <ToolTabs
+          tools={TABS}
+          active={tab}
+          onSelect={k => {
+            const go = () => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }
+            if (k === tab) go()
+            else leaveThen(go)
+          }}
           style={s.tabBar}
           contentContainerStyle={s.tabBarContent}
-        >
-          {TABS.map(k => (
-            <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} onPress={() => setTab(k)} disabled={pinBusy}>
-              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k}</Text>
+          renderTool={(k, handlers) => (
+            <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} {...handlers} disabled={pinBusy}>
+              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k === 'WeeklyDraw' ? 'Weekly draw' : k === 'HistoryQuestions' ? 'History questions' : k}</Text>
             </TouchableOpacity>
-          ))}
-        </ScrollView>
+          )}
+        />
 
         <View style={{ flex: 1 }}>
           {tab === 'Dashboard'   && <DashboardTab onNavigate={navigateTo} />}
@@ -5754,7 +6013,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'Duty'        && <DutyTab lang={adminLang} />}
           {tab === 'Users'       && <UsersTab />}
           {tab === 'Broadcast'   && <BroadcastTab lang={adminLang} />}
-          {tab === 'Events'      && <EventsTab />}
+          {tab === 'Events'      && <EventsTab openAt={eventsOpenAt} />}
           {tab === 'Properties'    && <PropertiesTab />}
           {tab === 'Agents'        && <AgentsTab />}
           {tab === 'HomeServices'  && <HomeServicesTab />}
@@ -5772,9 +6031,66 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'Bandabuliya'   && <MarketplaceTab key={mkOpen?.at ?? 'tab'} initialView={mkOpen?.view} />}
           {tab === 'RestaurantPins' && <RestaurantPinsTab lang={adminLang} onBusyChange={setPinBusy} />}
           {tab === 'RestaurantHours' && <RestaurantHoursTab lang={adminLang} onBusyChange={setPinBusy} />}
+          {tab === 'Orders' && <OrdersTab key={ordersOpen?.at ?? 'tab'} lang={adminLang} initialView={ordersOpen?.view} busy={pinBusy} onBusyChange={setPinBusy} />}
+          {tab === 'WeeklyDraw'    && <WeeklyDraw />}
+          {tab === 'HistoryQuestions' && <HistoryQuestions backRef={questionsBackRef} leaveRef={questionsLeaveRef} onBusyChange={setPinBusy} />}
           {tab === 'DataJobs'      && <DataJobsTab lang={adminLang} />}
           {tab === 'Moderation'    && <ModerationTab />}
         </View>
+
+        <PreviewsSection key={tab} hidden={kb}>
+          {/* TEMPORARY (Slice 2) — admins never reach HomeScreen / the customer module
+              chain, so the Explore module is previewed from here. REMOVE at Slice 5 when
+              the real customer tile ships (gated on MODULE_FLAGS.explore). */}
+          {onShowExplore && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowExplore)} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="map-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Open Explore (preview)</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Dev-only (utils/exploreReview.js): App.js passes this only when EXPLORE_REVIEW,
+              which a release bundle folds to false. */}
+          {onShowExploreReview && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowExploreReview)} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="walk-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Keşfet map (review mode)</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Same reason as Explore above: admins never reach the customer module chain, so
+              the dark Student Hub (MODULE_FLAGS.studentHub) is previewed from here. */}
+          {onShowStudentHub && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowStudentHub)} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="school-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Open Student Hub (preview)</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Döveç projects (partner, dark until Döveç approves): the customer feed -> project -> enquiry screens, for an admin only. */}
+          {onShowDovec && !!onDovecPreviewLang && (
+            <Text style={s.previewLangLabel}>Project preview language</Text>
+          )}
+          {onShowDovec && !!onDovecPreviewLang && (
+            <View style={s.dovecLangRow}>
+              {[{ key: null, label: 'Follow app language' }, ...LANGUAGES].map(l => {
+                const on = (dovecPreviewLang ?? null) === l.key
+                return (
+                  <TouchableOpacity key={l.key ?? 'follow'} style={[s.dovecLangChip, on && s.dovecLangChipOn]} onPress={() => onDovecPreviewLang(l.key)}
+                    activeOpacity={0.85} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                    <Text style={[s.dovecLangText, on && s.dovecLangTextOn]}>{l.label}</Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          )}
+          {onShowDovec && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={() => leaveThen(onShowDovec)} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="business-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Open Döveç projects (preview)</Text>
+            </TouchableOpacity>
+          )}
+        </PreviewsSection>
       </View>
         )}
       </View>
@@ -5801,12 +6117,13 @@ const s = StyleSheet.create({
                         marginHorizontal: 16, marginTop: 10, paddingVertical: 12, borderRadius: 12,
                         borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.primary,
                         backgroundColor: colors.primaryLight },
+  previewLangLabel:   { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary, marginHorizontal: 16, marginTop: 14, marginBottom: 6 },
   dovecLangRow:       { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6, marginHorizontal: 16 },
-  dovecLangChip:      { minHeight: TAP, paddingHorizontal: 12, borderRadius: TAP / 2, borderWidth: 1, borderColor: colors.border, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  dovecLangChip:      { minHeight: TAP, paddingHorizontal: 12, borderRadius: TAP / 2, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   dovecLangChipOn:    { backgroundColor: colors.primaryLight, borderColor: colors.primary },
   dovecLangText:      { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
   dovecLangTextOn:    { color: colors.primaryDark },
-  explorePreviewText: { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary },
+  explorePreviewText: { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
 
   tabBar:             { flexGrow: 0, marginBottom: 16 },
   tabBarContent:      { gap: 8, paddingRight: 4 },

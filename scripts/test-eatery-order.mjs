@@ -291,7 +291,9 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('screen: exactly one create_eatery_order rpc call', src.split("supabase.rpc('create_eatery_order'").length - 1, 1)
   eq('screen: that call is immediately orderRpcArgs(', src.includes("supabase.rpc('create_eatery_order', orderRpcArgs("), true)
   eq('screen: the call passes the type from orderMode(delivery), read on its own line', [src.includes("supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))"), src.includes('const mode = orderMode(delivery)')], [true, true])
-  eq('screen: supabase is used only by that one rpc', (src.match(/supabase\s*\.\s*\w+/g) || []), ['supabase.rpc'])
+  eq('screen: supabase is used only by the two order rpcs', (src.match(/supabase\s*\.\s*\w+/g) || []), ['supabase.rpc', 'supabase.rpc'])
+  eq('screen: the other one is place_eatery_order with placeOrderArgs(', src.includes("supabase.rpc('place_eatery_order', placeOrderArgs("), true)
+  eq('screen: both orders go out under the login of the person who tapped', [src.includes("sendAs(userId, supabase.rpc('create_eatery_order',"), src.includes("sendAs(userId, supabase.rpc('place_eatery_order',")], [true, true])
   // every logContactEvent( call has exactly three top-level arguments
   const argCounts = []
   for (const m of src.matchAll(/logContactEvent\(/g)) {
@@ -452,20 +454,83 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
       removeItem: async k => { calls.push('remove:' + k); m.delete(k) } }
   }
   const OLD = JSON.stringify({ street: 'Eski Sokak', building: 'No 4', district: 'Karakol' })
+  const U = { id: 'u1', guest: false }, G = { id: 'g1', guest: true }
+  const doc = st => AB.readDoc(st.m.get(AB.BOOKS_KEY) ?? null)
   let st = fake({ [AB.OLD_KEY]: OLD })
-  let mb = await AB.loadBookFrom(st)
+  let mb = await AB.loadBookFor(st, U)
   eq('migration: one other entry, empty name, no pin', mb.items.map(i => [i.kind, i.name, i.street, i.building, i.district, i.lat, i.lng]), [['other', '', 'Eski Sokak', 'No 4', 'Karakol', null, null]])
-  eq('migration: new key written FIRST, then the old removed', st.calls, ['set:' + AB.BOOK_KEY, 'remove:' + AB.OLD_KEY])
-  eq('migration: stored book equals the returned one, old key gone', [JSON.stringify(AB.normalizeBook(st.m.get(AB.BOOK_KEY))) === JSON.stringify(mb), st.m.has(AB.OLD_KEY), mb.lastUsedId === mb.items[0].id], [true, false, true])
+  eq('migration: the document is written FIRST, then both old keys removed, then the mark cleared', st.calls, ['set:' + AB.BOOKS_KEY, 'remove:' + AB.BOOK_KEY, 'remove:' + AB.OLD_KEY, 'set:' + AB.BOOKS_KEY])
+  eq('migration: stored book equals the returned one, old key gone, not stale', [JSON.stringify(doc(st).books.u1) === JSON.stringify(mb), st.m.has(AB.OLD_KEY), doc(st).stale, mb.lastUsedId === mb.items[0].id], [true, false, false, true])
   st = fake({ [AB.OLD_KEY]: OLD }, true)
-  mb = await AB.loadBookFrom(st)
-  eq('migration: a failed write keeps the old key (and still returns the entry)', [st.m.has(AB.OLD_KEY), st.calls.includes('remove:' + AB.OLD_KEY), mb.items.length], [true, false, 1])
+  mb = await AB.loadBookFor(st, U)
+  eq('migration: a failed write keeps the old key and shows nothing unsaved', [st.m.has(AB.OLD_KEY), st.calls.some(c => c.startsWith('remove:')), mb.items.length], [true, false, 0])
   st = fake({ [AB.BOOK_KEY]: JSON.stringify(book(2)), [AB.OLD_KEY]: OLD })
-  eq('migration: an existing new key wins, old key untouched', [(await AB.loadBookFrom(st)).items.length, st.calls], [2, []])
-  eq('migration: nothing stored -> empty, no writes', [await AB.loadBookFrom(fake({})), fake({}).calls], [AB.emptyBook(), []])
-  eq('migration: garbage old key -> empty and the old key is removed', [(await AB.loadBookFrom((st = fake({ [AB.OLD_KEY]: '{x' })))).items.length, st.m.has(AB.OLD_KEY)], [0, false])
-  eq('loadBookFrom: a throwing storage -> empty', await AB.loadBookFrom({ getItem: async () => { throw new Error('x') } }), AB.emptyBook())
-  eq('migrated entry is incomplete until it is named (kind other)', addressComplete(mb.items[0]), false)
+  eq('migration: the v1 book wins over the older key, both removed', [(await AB.loadBookFor(st, U)).items.length, st.m.has(AB.BOOK_KEY), st.m.has(AB.OLD_KEY)], [2, false, false])
+  st = fake({})
+  eq('migration: nothing stored -> empty, no writes', [await AB.loadBookFor(st, U), st.calls], [AB.emptyBook(), []])
+  eq('migration: garbage old key -> empty and the old key is removed', [(await AB.loadBookFor((st = fake({ [AB.OLD_KEY]: '{x' })), U)).items.length, st.m.has(AB.OLD_KEY)], [0, false])
+  eq('loadBookFor: a throwing storage -> empty', await AB.loadBookFor({ getItem: async () => { throw new Error('x') } }, U), AB.emptyBook())
+  eq('migrated entry is incomplete until it is named (kind other)', addressComplete((await AB.loadBookFor(fake({ [AB.OLD_KEY]: OLD }), U)).items[0]), false)
+
+  // one book per account
+  const one = id => AB.bookAdd(AB.emptyBook(), E, 1, id).book
+  const many = n => { let x = AB.emptyBook(); for (let i = 0; i < n; i++) x = AB.bookAdd(x, E, 1, 'm' + i).book; return x }
+  const merged = AB.mergeBooks(many(10), AB.mergeBooks(one('m0'), one('z')))
+  eq('merge: nothing lost past the limit, ids once, mine keeps last used', [merged.items.length, merged.lastUsedId, AB.bookAdd(merged, E).reason], [11, 'm9', 'full'])
+  eq('a stored book past the limit is read whole', AB.readDoc(JSON.stringify({ v: 2, books: { u1: merged }, guest: null, kept: null, stale: false })).books.u1.items.length, 11)
+  eq('a malformed document reads as empty and already claimed', ['{x', 'null', '[]', '{"v":1}', '{"v":2,"books":[],"guest":null,"kept":null,"stale":false}'].map(r => [AB.readDoc(r).stale, Object.keys(AB.readDoc(r).books).length]), Array(5).fill([true, 0]))
+  const guestDoc = old => AB.readDoc(JSON.stringify({ v: 2, books: {}, guest: { id: G.id, old }, kept: null, stale: false }))
+  eq('stored originals: bad ones are dropped; anything but a list is a malformed document',
+    [guestDoc([null, 7, {}, { id: 'x' }, one('ok').items[0]]).guest.old.map(e => e.id), guestDoc({}).stale, guestDoc(undefined).stale], [['ok'], true, true])
+  const again = AB.enterUser(AB.enterUser(AB.readDoc(null), G, one('old')), G, { ...one('old'), items: [{ ...one('old').items[0], street: 'Later' }] })
+  eq('an old entry claimed twice keeps its first original', again.guest.old.map(e => [e.id, e.street]), [['old', one('old').items[0].street]])
+  const before = AB.enterUser(AB.readDoc(null), G, one('old'))
+  const snapshot = JSON.stringify(before)
+  const after = AB.enterUser(before, U)
+  eq('guest then account: pure, the old entry moves across, the guest book goes', [JSON.stringify(before) === snapshot, after.books.u1.items.map(i => i.id), Object.keys(after.books), after.guest, after.kept], [true, ['old'], ['u1'], null, null])
+
+  // a guest that goes on to sign up: an hour, then gone
+  const H = AB.MOVE_MS
+  const guestWith = (id, gid = G.id) => ({ ...AB.readDoc(null), books: { [gid]: one(id) }, guest: { id: gid, old: [] } })
+  const left = AB.endGuest(guestWith('typed'), true, 1000)
+  eq('sign-up: the guest book moves, hidden; a plain sign-out deletes it', [left.moving.map(m => [m.at, m.book.items.map(i => i.id)]), Object.keys(left.books), left.kept, AB.endGuest(guestWith('typed'), false, 1000).moving], [[[1000, ['typed']]], [], null, []])
+  const into = (now, mine = AB.emptyBook()) => AB.enterUser({ ...left, books: { u1: mine } }, U, null, now)
+  eq('sign-up: one hour and no more; a clock set back is over', [1000, 999 + H, 1000 + H, 999].map(n => [into(n).books.u1.items.length, into(n).moving.length]), [[1, 0], [1, 0], [0, 0], [0, 0]])
+  eq('sign-up into an account with addresses: the one just typed is chosen, nothing is lost', [into(1000, many(10)).books.u1.lastUsedId, into(1000, many(10)).books.u1.items.length], ['typed', 11])
+  const second = { ...left, books: { g2: one('later') }, guest: { id: 'g2', old: [] } }
+  eq('a second guest never sees it; signing up again moves both, each with its own hour', [AB.enterUser(left, { id: 'g2', guest: true }, null, 1001).books, AB.enterUser(AB.endGuest(second, true, 2000), U, null, 1500 + H).books.u1.items.map(i => i.id)], [{}, ['later']])
+  eq('a plain sign-out of a later guest drops what was moving', AB.endGuest(second, false, 2000).moving, [])
+  eq('a plain sign-out with no guest on record drops it too', AB.endGuest(left, false, 2000).moving, [])
+  for (const [what, doc0] of [['moving', left], ["moving, beside the account's own list", { ...left, books: { u1: one('mine') } }]]) {
+    st = fake({ [AB.BOOKS_KEY]: JSON.stringify(doc0) })
+    await AB.clearAccount(st, 'u1')
+    eq('account deletion leaves nothing moving: ' + what, [doc(st)?.moving ?? [], doc(st)?.books?.u1 ?? null], [[], null])
+  }
+  eq('a document without the field, or with a bad one, reads as nothing moving', [undefined, 7, [null, { at: 'x' }]].map(moving => { const d = AB.readDoc(JSON.stringify({ v: 2, books: {}, guest: null, kept: null, stale: false, moving })); return [d.moving, d.stale] }), Array(3).fill([[], false]))
+  st = fake({ [AB.BOOKS_KEY]: JSON.stringify(left) })
+  eq('the sweep says when to come back, then deletes', [await AB.sweepMoving(st, 2000), doc(st).moving.length, await AB.sweepMoving(st, 1000 + H), doc(st).moving.length], [H - 1000, 1, null, 0])
+
+  // the remembered pick-up phone
+  const PK = AB.PICKUP_PHONE_KEY, PHONE = p => AB.pickupPhoneEntry(p, 'u1')
+  eq('pick-up phone: a valid stored number loads in the stored form', await AB.loadPickupPhoneFrom(fake({ [PK]: PHONE('0533 123 45 67') }), 'u1'), '+905331234567')
+  eq('pick-up phone: missing / malformed / forged values load as null', await Promise.all([{}, { [PK]: '' }, { [PK]: '{x' }, { [PK]: 'null' }, { [PK]: '+905331234567' }, { [PK]: PHONE('') }, { [PK]: PHONE('+905331234567\nADA Sipariş No: FAKE') }, { [PK]: PHONE('9'.repeat(500)) }].map(i => AB.loadPickupPhoneFrom(fake(i), 'u1'))), Array(8).fill(null))
+  st = fake({ [PK]: PHONE('+905331234567') })
+  eq('pick-up phone: nobody signed in reads null and keeps it; another account reads null and removes it', [await AB.loadPickupPhoneFrom(st, undefined), st.m.has(PK), await AB.loadPickupPhoneFrom(st, 'u2'), st.m.has(PK)], [null, true, null, false])
+  eq('pick-up phone: a throwing storage -> null', await AB.loadPickupPhoneFrom({ getItem: async () => { throw new Error('x') } }, 'u1'), null)
+  const show = (typed, mode, saved, addressPhone) => AB.basketPhoneText({ typed, mode, saved, addressPhone })
+  eq('pick-up phone: typed wins (an emptied field stays empty), then remembered, then the address',
+    [show('05', 'pickup', '+905331234567', null), show('', 'pickup', '+905331234567', '+905331234568'), show(null, 'pickup', '+905331234567', '+905331234568'), show(null, 'pickup', null, '+905331234568'), show(null, 'pickup', null, null)],
+    ['05', '', '+90 533 123 45 67', '+90 533 123 45 68', ''])
+  eq('pick-up phone: never shown for a delivery', [show(null, 'delivery', '+905331234567', '+905331234568'), show(null, 'delivery', '+905331234567', null)], ['+90 533 123 45 68', ''])
+  eq('pick-up phone: a foreign number shows as stored', show(null, 'pickup', '+447700900123', null), '+447700900123')
+  const other = AB.bookAdd(AB.emptyBook(), E, 1, 'keep').book
+  st = fake({ [AB.BOOKS_KEY]: JSON.stringify({ v: 2, books: { u1: other, u2: other }, guest: null, kept: other, stale: false }), [AB.BOOK_KEY]: JSON.stringify(other), [AB.OLD_KEY]: OLD, [PK]: PHONE('+905331234567') })
+  await AB.clearAccount(st, 'u1')
+  eq('account deletion removes its book, the ownerless ones, the old keys and its pick-up phone; another account\'s book stays',
+    [Object.keys(doc(st).books), doc(st).kept, doc(st).stale, st.m.has(AB.BOOK_KEY), st.m.has(AB.OLD_KEY), st.m.has(PK)], [['u2'], null, false, false, false, false])
+  st = fake({ [PK]: AB.pickupPhoneEntry('+905331234567', 'u2') })
+  await AB.clearAccount(st, 'u1')
+  eq('account deletion keeps another account\'s pick-up phone', st.m.has(PK), true)
 
   // addressComplete
   eq('addressComplete: home/work need no name; other does; floor/flat/directions/pin optional', [
@@ -687,9 +752,9 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
 }
 
 // Website partners (20261157 / 20261159): the ADA basket, handed off to the partner's own site as ?cart=<their id>:<qty> plus
-// ADA's UTM tags and nothing else (pasatiempocy.com reads partner / venue / table).
+// ADA's UTM tags and nothing else (a partner's site may read partner / venue / table itself).
 {
-  const web = { id: 'p', order_method: 'website', website_url: 'https://pasatiempocy.com', phone: '+90 539 112 72 72', brand_color: '#994b17', is_active: true }
+  const web = { id: 'p', order_method: 'website', website_url: 'https://shop.example.com', phone: '+90 500 000 00 00', brand_color: '#1b5e20', is_active: true }
   eq('website: list mode "website" (a basket), whatever numbers exist; never a WhatsApp send', [
     eateryListMode(web, eateryContactNumbers(web, {})), eateryListMode(web, eateryContactNumbers(web, { isPreview: true, testNumber: '+90 533 111 22 33' })), eateryOrdersByWhatsapp(web),
     eateryListMode({ ...web, website_url: null }, eateryContactNumbers(web, {}))], ['website', 'website', false, null])
@@ -697,17 +762,17 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('website: the UTM string', EATERY_UTM, 'utm_source=ada&utm_medium=app&utm_campaign=yeme-icme')
   eq('website: UTM appended (bare host gets a slash, with a query, with a fragment, trailing slash)', [
     eaterySiteOrderUrl(web), eaterySiteOrderUrl({ ...web, website_url: 'https://x.com/m?lang=en' }), eaterySiteOrderUrl({ ...web, website_url: 'https://x.com/#menu' }), eaterySiteOrderUrl({ ...web, website_url: 'https://x.com/' })],
-    ['https://pasatiempocy.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://x.com/m?lang=en&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme',
+    ['https://shop.example.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://x.com/m?lang=en&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme',
      'https://x.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme#menu', 'https://x.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme'])
   const L = (pid, qty, id = 1) => ({ id, qty, item: { partner_item_id: pid } })
-  eq('cart: Berke\'s exact shape, their ids, quantities summed per id, unknown / unsafe ids and qty 0 skipped', eaterySiteCartUrl(web, [L('imu48g3e10d4im', 2), L('imu48g6xqa19y1', 1), L('imu48g3e10d4im', 1), L(null, 3), L('a,b', 1), L('imu6xr5v4id0ky', 0)]),
-    'https://pasatiempocy.com/?cart=imu48g3e10d4im:3,imu48g6xqa19y1:1&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme')
+  eq('cart: Berke\'s exact shape, their ids, quantities summed per id, unknown / unsafe ids and qty 0 skipped', eaterySiteCartUrl(web, [L('item-aaa', 2), L('item-bbb', 1), L('item-aaa', 1), L(null, 3), L('a,b', 1), L('item-ccc', 0)]),
+    'https://shop.example.com/?cart=item-aaa:3,item-bbb:1&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme')
   eq('cart: no mappable line -> the site with UTM only; not a website partner -> null', [eaterySiteCartUrl(web, []), eaterySiteCartUrl(web, [L(null, 1)]), eaterySiteCartUrl({ ...web, order_method: 'whatsapp' }, [L('x', 1)])],
-    ['https://pasatiempocy.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://pasatiempocy.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', null])
+    ['https://shop.example.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://shop.example.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', null])
   const keys = [...new URL(eaterySiteCartUrl(web, [L('abc', 1)])).searchParams.keys()]
   eq('cart: only cart + utm_* keys go out (never partner / venue / table)', keys.every(k => k === 'cart' || k.startsWith('utm_')) && !keys.some(k => ['partner', 'venue', 'table'].includes(k)), true)
-  eq('host for the button', [eaterySiteHost(web), eaterySiteHost({ ...web, website_url: 'https://www.x.com/m?a=1' }), eaterySiteHost({ ...web, order_method: 'phone' })], ['pasatiempocy.com', 'x.com', null])
-  eq('brand ink: #994b17 passes AA on white text; light / malformed / missing -> null (ADA primary)', [eateryBrandInk('#994b17'), eateryBrandInk('#ffcc00'), eateryBrandInk('brown'), eateryBrandInk(null), eateryBrandInk('#994b1')], ['#994b17', null, null, null, null])
+  eq('host for the button', [eaterySiteHost(web), eaterySiteHost({ ...web, website_url: 'https://www.x.com/m?a=1' }), eaterySiteHost({ ...web, order_method: 'phone' })], ['shop.example.com', 'x.com', null])
+  eq('brand ink: #1b5e20 passes AA on white text; light / malformed / missing -> null (ADA primary)', [eateryBrandInk('#1b5e20'), eateryBrandInk('#ffcc00'), eateryBrandInk('brown'), eateryBrandInk(null), eateryBrandInk('#1b5e2')], ['#1b5e20', null, null, null, null])
   const ps = fs.readFileSync(new URL('../screens/EateryPartnerScreen.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
   const qz = fs.readFileSync(new URL('../components/EateryQuiz.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
   const es = fs.readFileSync(new URL('../utils/eaterySite.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
@@ -723,8 +788,8 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('wiring: demo hand-off only under EATERY_DEMO (Preview build + EXPO_PUBLIC_EATERY_DEMO=1)', /if \(!EATERY_DEMO\) \{ open\(\); return \}/.test(ps) && /if \(openingRef\.current \|\|/.test(ps), true)
   eq('wiring: quiz has no site pill (website dishes use the basket: Sepete ekle)', /openEaterySite|site && !canOrder/.test(qz), false)
   eq('i18n: website keys in all 9 languages', ['en', 'tr', 'ar', 'ru', 'el', 'fr', 'es', 'de', 'fa'].every(l => ['eateryOrderOnSite', 'eateryOrderOnSiteHint', 'eateryHandoffTitle', 'eateryDemoLabel'].every(k => t(k, ({ en: 'English', tr: 'Turkish', ar: 'Arabic', ru: 'Russian', el: 'Greek', fr: 'French', es: 'Spanish', de: 'German', fa: 'Persian' })[l]) !== k)), true)
-  eq('i18n: Turkish texts', [t('eateryOrderOnSite', 'Turkish').replace('{host}', 'pasatiempocy.com'), t('eateryHandoffTitle', 'Turkish').replace('{host}', 'pasatiempocy.com'), t('eateryQuizAddToBasket', 'Turkish')],
-    ['Sipariş ver — pasatiempocy.com', 'Sepetin pasatiempocy.com sitesine aktarılıyor', 'Sepete ekle'])
+  eq('i18n: Turkish texts', [t('eateryOrderOnSite', 'Turkish').replace('{host}', 'shop.example.com'), t('eateryHandoffTitle', 'Turkish').replace('{host}', 'shop.example.com'), t('eateryQuizAddToBasket', 'Turkish')],
+    ['Sipariş ver — shop.example.com', 'Sepetin shop.example.com sitesine aktarılıyor', 'Sepete ekle'])
 }
 
 // 18+ menu items (eatery_menu_items.adult_only, 20261157; Berke 2026-11-02): adults see them, guests / no DOB / under-18 do not.

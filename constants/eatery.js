@@ -287,8 +287,8 @@ export function eateryListMode(p, nums) {
 
 // Website partners (20261157): the ADA basket hands off to the partner's own site, opened in the in-app browser, as
 // ?cart=<their id>:<qty>,... (20261159 partner_item_id; Berke 2026-11-02). Every outbound link carries ADA's UTM tags so the
-// partner can count us too. Only cart + utm_* are ever added: pasatiempocy.com switches to a partner table menu on
-// ?partner= / ?venue= / ?table=.
+// partner can count us too. Only cart + utm_* are ever added: a partner's site may give ?partner= / ?venue= / ?table= a meaning
+// of its own.
 export const EATERY_UTM = 'utm_source=ada&utm_medium=app&utm_campaign=yeme-icme'
 export const eateryOrdersOnWebsite = p => p?.order_method === 'website' && !!https(p?.website_url)
 const PARTNER_ITEM_ID = /^[A-Za-z0-9_-]{1,64}$/
@@ -301,7 +301,7 @@ function siteUrl(p, query) {
   return base + (base.includes('?') ? '&' : '?') + query + frag
 }
 export const eaterySiteOrderUrl = p => siteUrl(p, EATERY_UTM)
-// The site's host for the order button ("Sipariş ver — pasatiempocy.com"); null when there is no site.
+// The site's host for the order button ("Sipariş ver — example.com"); null when there is no site.
 export const eaterySiteHost = p => (eateryOrdersOnWebsite(p) ? https(p.website_url).replace(/^https:\/\/(www\.)?/, '').split(/[/?#]/)[0] : null)
 // lines = basketLines(...) built from the VISIBLE menu (eateryMenuSections already drops 18+ items for a minor), so an item
 // the viewer cannot see can never be sent. Lines without a valid partner id are skipped; quantities of one id are summed.
@@ -323,7 +323,7 @@ export function eaterySiteCartUrl(p, lines) {
 }
 
 // The partner's own colour for the order-on-site button, or null (= ADA primary) when it is missing, malformed or too light
-// for white text (WCAG AA 4.5:1). #994b17 (Pasatiempo) is 6.2:1.
+// for white text (WCAG AA 4.5:1).
 export function eateryBrandInk(hex) {
   if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return null
   const lin = c => { const v = parseInt(hex.slice(c, c + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
@@ -506,8 +506,17 @@ export function orderErrorKind(err) {
   if (m === 'order_requires_account') return 'account'
   if (m === 'adult_only') return 'adult'
   if (m === 'eatery_closed') return 'closed'
+  if (m === 'prices_changed') return 'prices'
   if (m === 'item_unavailable' || m === 'invalid_items' || m === 'mixed_currency' || m === 'option_unavailable') return 'items'
   return 'generic'
+}
+
+// Automatic path: 'lost' = no answer came back (network, or an error place_eatery_order did not raise itself), so the order may
+// have landed. Its own refusals are P0001 (20261321): an answer, with the usual text. NOT_SENT (utils/sendAs.js): nothing left the phone.
+export const NOT_SENT = 'not_sent'
+export function autoErrorKind(err) {
+  const kind = orderErrorKind(err)
+  return kind === 'generic' && err?.code !== 'P0001' && err?.code !== NOT_SENT ? 'lost' : kind
 }
 
 // The ONLY arguments create_eatery_order receives: ids and quantities (and, for a line with options, their ids and quantities),
@@ -523,6 +532,98 @@ export const orderRpcArgs = (partnerId, lines, mode = null) => ({
   ...(mode === 'pickup' || mode === 'delivery' ? { p_mode: mode } : null),
 })
 
+// ─── Automatic WhatsApp orders (20261321): signed-in customers of a partner with auto_order_enabled. place_eatery_order gets the
+// contact details too (kept server-side for at most 2 hours); create_eatery_order above NEVER does. ───
+// What the person saw, in cents-exact numbers: the server refuses the order (prices_changed) if its own prices differ.
+export const orderExpected = lines => ({
+  total: orderTotal(lines),
+  lines: lines.map(l => ({ item_id: l.id, qty: l.qty, unit_price: Math.round(Number(l.price) * 100) / 100 })),
+})
+// The server refuses control characters and over-long text, so both are removed here (and no half emoji is left by the cut).
+const wireText = (v, max) => oneLine(typeof v === 'string' ? v.replace(/\s/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f]/g, '') : '', max).replace(/[\uD800-\uDBFF]$/, '')
+const wireDelivery = d => {
+  const { lat, lng } = d.coords || {}
+  const pin = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+  return {
+    kind: addressKind(d.kind),
+    name: wireText(d.name, ADDRESS_NAME_MAX),
+    street: wireText(d.street, ADDRESS_FIELD_MAX),
+    building: wireText(d.building, ADDRESS_FIELD_MAX),
+    district: wireText(d.district, ADDRESS_FIELD_MAX),
+    floor: wireText(d.floor, ADDRESS_UNIT_MAX),
+    flat: wireText(d.flat, ADDRESS_UNIT_MAX),
+    directions: wireText(d.directions, ADDRESS_DIRECTIONS_MAX),
+    call_phone: '',   // the address's courier number stays on the phone: the privacy text lists only the number typed at sending
+    ...(pin ? { lat, lng } : null),
+  }
+}
+export const placeOrderArgs = (partnerId, lines, mode, requestId, expected, contact) => {
+  const { phone, note: typed, delivery } = contact || {}
+  const note = wireText(typed, ORDER_NOTE_MAX)
+  return {
+    p_partner: partnerId,
+    p_items: orderRpcArgs(partnerId, lines).p_items,
+    p_mode: mode,
+    p_request_id: requestId,
+    p_expected: expected,
+    p_contact: {
+      phone,
+      ...(note ? { note } : null),
+      ...(mode === 'delivery' && delivery ? { delivery: wireDelivery(delivery) } : null),
+    },
+  }
+}
+
+// What an automatic order's status row says and offers, from the send state and the time since the order was created.
+export const AUTO_SEND_SLOW_MS = 60000       // not accepted yet -> offer WhatsApp
+export const AUTO_SEND_CALL_MS = 120000      // not delivered -> call first
+export const AUTO_SEND_CONFIRM_MS = 300000   // not confirmed -> call
+export const AUTO_POLL_MS = 5000
+const orderAge = (o, nowMs) => { const a = nowMs - Date.parse(o?.created_at); return a > 0 ? a : 0 }
+// -> null (not automatic, or cancelled) | { phase: 'sending'|'reached'|'confirmed'|'fallback', offerSend, call: null|'not_delivered'|'not_confirmed' }
+export const autoSendView = (order, nowMs) => {
+  const state = order?.send_state
+  if (state == null || orderStatusOf(order) === 'cancelled') return null
+  if (order.confirmed_at || orderStatusOf(order) !== 'sent') return { phase: 'confirmed', offerSend: false, call: null }
+  const open = order.status_open !== false
+  const age = orderAge(order, nowMs)
+  if (order.delivered_at || state === 'delivered' || state === 'read') return { phase: 'reached', offerSend: false, call: open && age >= AUTO_SEND_CONFIRM_MS ? 'not_confirmed' : null }
+  if (state === 'failed' || state === 'fallback' || state === 'expired') return { phase: 'fallback', offerSend: open, call: null }
+  return {
+    phase: 'sending',
+    offerSend: open && age >= AUTO_SEND_SLOW_MS && (state === 'sending' || state === 'unknown'),
+    call: open && age >= AUTO_SEND_CALL_MS ? 'not_delivered' : null,
+  }
+}
+// 'unconfirmed_open' normally goes to WhatsApp (a deliberate second order). Only after a lost answer is that unconfirmed order
+// probably this same one: then nothing is sent and WhatsApp is not opened.
+export const autoOrderBlocked = (own, data, lost) => !!own && !!lost && data?.auto === false && data.reason === 'unconfirmed_open'
+// A newer server (20261335) creates nothing for that second order (code null), so the app places the plain WhatsApp order itself.
+// An older one (20261321) has already created it and answers with its code.
+export const autoOrderUnplaced = (own, data) => !!own && data?.auto === false && data.reason === 'unconfirmed_open' && !data.code
+// Sepetim's call button under the 'waiting' message: that text alone would be a dead end. 'lost' has its own way on (tap again).
+// Keyed to the message on screen, so it never sits under another one; gone while the keyboard is open.
+export const orderCallOffered = (msgKey, canCall, keyboardOpen) => msgKey === 'eateryAutoWaiting' && canCall === true && !keyboardOpen
+// 'opened' = the person was handed to WhatsApp; whether they pressed send is unknown, so it is neither sent nor failed.
+export const autoCardPhase = (view, copy) => (copy?.whatsappOpenedAt && view.phase !== 'reached' && view.phase !== 'confirmed' ? 'opened' : view.phase)
+const AUTO_CALL_KEY = {
+  not_delivered: ['eateryAutoCallFirst', 'eateryAutoCallFirstNoCall'],
+  not_confirmed: ['eateryAutoCallConfirm', 'eateryAutoCallConfirmNoCall'],
+}
+// The line under the card's title. A text that asks for a tap is used only where that button is shown.
+export const autoBodyKey = (view, { phase, canSend, canCall }) => {
+  if (phase === 'opened') return 'eateryAutoWaOpenedBody'
+  if (view.offerSend && !canSend) return canCall ? 'eateryAutoNoCopy' : 'eateryAutoNoCopyNoCall'
+  if (view.call) return AUTO_CALL_KEY[view.call][canCall ? 0 : 1]
+  if (phase === 'fallback') return canSend ? 'eateryAutoFallbackBody' : 'eateryAutoFailedBody'
+  if (view.offerSend) return 'eateryAutoSlow'
+  return phase === 'reached' ? 'eateryAutoReachedNext' : null
+}
+export const autoFastPoll = (order, nowMs) => {
+  const phase = autoSendView(order, nowMs)?.phase
+  return (phase === 'sending' || phase === 'reached') && orderAge(order, nowMs) < AUTO_SEND_CONFIRM_MS
+}
+
 // ─── Order status from the restaurant (20261193/94) ───
 // Same rule as the verify page (worker/index.js statusModel): a card shows only where status is in use — a TEST order, a restaurant
 // that has it switched on, or an order that has already moved past 'sent'.
@@ -531,7 +632,9 @@ export const ORDER_CANCEL_REASONS = ['closed', 'busy', 'item_out', 'no_delivery_
 export const ORDER_CODE_RE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/
 export const ORDER_POLL_MS = 30000
 const orderStatusOf = o => (ORDER_STATUSES.includes(o?.order_status) ? o.order_status : 'sent')
-export const orderStatusShown = o => !!o && (o.is_test === true || o.status_enabled === true || orderStatusOf(o) !== 'sent')
+export const orderTimelineShown = o => !!o && (o.is_test === true || o.status_enabled === true || orderStatusOf(o) !== 'sent')
+// An automatic order always has a card: how the sending went.
+export const orderStatusShown = o => orderTimelineShown(o) || (!!o && o.send_state != null)
 // Still worth polling: shown, and the restaurant can still move it (under 12 h, not final; the server decides status_open).
 export const orderStatusLive = o => orderStatusShown(o) && o.status_open === true
 // Poll only while the list is on screen, the app is in front and at least one shown order can still move.
@@ -590,6 +693,18 @@ export function normalizePhone(input) {
   else if (s.startsWith('0')) national = s.slice(1)
   else national = s
   return /^(5\d{9}|392\d{7})$/.test(national) ? { ok: true, value: '+90' + national } : { ok: false }
+}
+// The orderer's own number on an automatic order (required, never stored): the forms above, or any international number written
+// with + or 00. -> { ok, value: E.164 } in the shape the server checks. Empty is not ok. Never throws.
+export function normalizeOrderPhone(input) {
+  const local = normalizePhone(input)
+  if (local.ok) return local.value ? local : { ok: false }
+  if (typeof input !== 'string' || input.length > 40) return { ok: false }
+  const s = input.replace(INVISIBLE, '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) & 0xF))
+    .replace(/\(0\)/g, '').replace(/[\s\u0085\-.()]/g, '')
+  const digits = /^(?:\+|00)([1-9]\d{7,14})$/.exec(s)?.[1]
+  if (!digits || (digits.startsWith('90') && digits.length !== 12)) return { ok: false }   // a cut-off Turkish number is not "foreign"
+  return { ok: true, value: '+' + digits }
 }
 // The standard display form of a normalised value; '' when it is not a valid phone.
 export function formatPhone(value) {
@@ -807,4 +922,27 @@ export const SHEET_FADE_TOL = 2
 export function sheetFadeVisible({ contentH, viewH, offsetY } = {}) {
   if (![contentH, viewH, offsetY].every(Number.isFinite) || viewH <= 0 || contentH <= viewH) return false
   return offsetY < contentH - viewH - SHEET_FADE_TOL
+}
+
+// Admin "Automatic orders" (20261321 admin_set_eatery_auto_order). The server decides; these only mirror it so a control
+// that would be refused is greyed out. Switching off needs no owner: it is the safety action.
+const AUTO_ORDER_ERROR_KEY = {
+  owner_only: 'adminAutoOrderErrOwner', BAD_NUMBER: 'adminAutoOrderErrBadNumber', NO_RECIPIENT: 'adminAutoOrderErrNoRecipient',
+  NOT_ADMIN: 'adminAutoOrderErrNotAdmin', NOT_FOUND: 'adminAutoOrderErrNotFound', BAD_ARGS: 'adminAutoOrderErrBadArgs',
+}
+export const autoOrderErrorKey = e => (Object.prototype.hasOwnProperty.call(AUTO_ORDER_ERROR_KEY, e?.message) ? AUTO_ORDER_ERROR_KEY[e.message] : 'adminAutoOrderErrGeneric')
+const bareAutoOrderNumber = text => String(text ?? '').replace(/[\s().-]/g, '')
+export const autoOrderNumberValid = text => /^\+[1-9][0-9]{7,14}$/.test(bareAutoOrderNumber(text))
+// Same shape as the server's wa_masked, for a number that was typed and not saved yet.
+export const maskAutoOrderNumber = text => { const n = bareAutoOrderNumber(text); return `${n.slice(0, 3)} ••• •• ${n.slice(-2)}` }
+export function autoOrderRowView(row, typedNumberValid) {
+  const on = row?.enabled === true
+  const owner = row?.can_switch_on === true
+  const hasNumber = row?.has_recipient === true || typedNumberValid === true
+  return {
+    canOn: !on && owner && hasNumber,
+    canOff: on,
+    canEditNumber: owner,
+    reasonKey: !owner ? 'adminAutoOrderOwnerOnly' : !on && !hasNumber ? 'adminAutoOrderNeedNumber' : null,
+  }
 }

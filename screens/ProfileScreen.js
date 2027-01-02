@@ -1,23 +1,25 @@
 import SplashStatusBar from '../components/SplashStatusBar'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL } from '../constants/redesign'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useScrollMemory } from '../utils/scrollMemory'
 import {
   View, Text, Image, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, FlatList, ActivityIndicator, Platform,
-  Modal, LayoutAnimation, UIManager, Switch, Alert,
+  ScrollView, FlatList, ActivityIndicator, findNodeHandle,
+  Modal, Switch, Alert,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase, isGuest } from '../lib/supabase'
+import { clearLocalEventDrafts } from '../utils/eventDraft'
 import { signOutThisDevice, signOutEverywhere } from '../utils/signOut'
 import { revokeGoogle, hasGoogleIdentity, revokeApple, revokeAppleWithPrompt, hasAppleIdentity } from '../utils/socialAuth'
-import { colors, shadow, radius, elevation, type, font, TAP } from '../constants/theme'
+import { colors, shadow, radius, elevation, type, scale, font, TAP, press } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { Button, ConfirmDialog, useTabBarFootprint, PageCanvas } from '../components/ui'
 import { FADE_H } from '../components/ui/FloatingTabBar'
-import { t, dateLocale } from '../constants/i18n'
+import { t, tCount, localDigits, dateLocale } from '../constants/i18n'
 import { getNatLabel, NATIONALITIES, NATIONALITY_CODES } from '../constants/nationalityTranslations'
 import { COUNTRY_CODES, countryCodeOptions } from '../constants/countryCodes'
 import { monthNames } from '../constants/months'
@@ -44,7 +46,10 @@ import LegalScreen from './LegalScreen'
 import { TERMS_CHECKBOX_LIVE, MODULE_FLAGS, ROUTE_MEDALS_LIVE } from '../constants/flags'
 import { OwnRouteBadges } from '../components/RouteBadges'
 import MyCheckins from '../components/checkins/MyCheckins'
+import DrawProfileRow from '../components/checkins/DrawProfileRow'
 import MyPlans from '../components/MyPlans'
+import ProfileSection, { DropRow, DropEnd, animateSection, useSectionOpen } from '../components/ProfileSection'
+import EventsOrganiserRow from '../components/events/EventsOrganiserRow'
 import MuseumPassport from '../components/MuseumPassport'
 import { PRESET_AVATARS } from '../constants/avatars'
 import Avatar, { prefetchAvatars, invalidateAvatar } from '../components/Avatar'
@@ -152,7 +157,7 @@ function draftFromRow(row) {
   }
 }
 
-export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null }) {
+export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null, onOpenOrgHub = null, onOpenOrgLink = null, dobFocusAt = null, onDobFocusDone = null, onDobSaved = null, onOpenDraw = null }) {
   const tabFoot = useTabBarFootprint()
   const [profile, setProfile]               = useState(null)
   const [form, setForm]                     = useState({
@@ -187,7 +192,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   const [deleting, setDeleting]                 = useState(false)
   const [deleteError, setDeleteError]           = useState(null)
   const [selectedCC, setSelectedCC]             = useState('+90')
-  const [personalOpen, setPersonalOpen]         = useState(false)
+  const [personalOpen, setPersonalOpen]         = useSectionOpen(profile?.role === 'customer' ? session?.user?.id : null, 'personal')
   // Mirrors the column, not a form field: it is written the moment it is switched, with
   // no Save button between the decision and the record. Withdrawing a consent must be at
   // least as easy as giving it, and a withdrawal that waits for a second tap is not.
@@ -219,10 +224,9 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // also required), and only can_see_student_lists() knows the whole rule.
   const [canSee, setCanSee]                     = useState(null)
 
-  function toggleSection(setter) {
-    if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true)
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
-    setter(v => !v)
+  function togglePersonal() {
+    animateSection()
+    setPersonalOpen(!personalOpen)
   }
 
   useEffect(() => {
@@ -713,7 +717,9 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       setForm(written)
       if (needsAgeTick && ageOk) setProfile(p => ({ ...p, age_confirmed_at: new Date().toISOString() }))
       setSaved(true)
+      if (dobParts === 3 && !(savedForm?.dobY && savedForm?.dobM && savedForm?.dobD)) onDobSaved?.()
       setSavedForm(written)
+      refreshCanSee()   // a new display name can put the person on the student list
       setSavedCC(selectedCC)
       setTimeout(() => setSaved(false), 2000)
     }
@@ -733,13 +739,15 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       const apple = await revokeApple()
       if (apple?.reason === 'no_token') await revokeAppleWithPrompt()
     }
+    const userId = session?.user?.id
     const { error } = await supabase.rpc('delete_own_account')
     if (error) {
       setDeleteError(error.message)
       setDeleting(false)
       return
     }
-    await clearBook()   // delivery addresses live on this phone only; gone with the account (not on sign-out)
+    await clearLocalEventDrafts(session?.user?.id)   // this phone's copies of the account's event drafts
+    await clearBook(userId)   // delivery addresses live on this phone only; gone with the account (not on sign-out)
     // Safety sign-out: the account was just deleted, so end it on every device.
     await signOutEverywhere({ clearToken: false })
   }
@@ -765,6 +773,25 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // sent every return to the top (Berke, 2026-11-08: back keeps your place). Keyed per account, so
   // another sign-in on the same phone starts at the top.
   const profileMem = useScrollMemory(`profile:main:${session?.user?.id ?? 'none'}`)
+  // Etkinliklerim's "Doğum tarihini ekle": opens Kişisel bilgiler and scrolls to the date-of-birth row. The ScrollView's ref is
+  // shared with the scroll memory above, so one stable callback hands the node to both.
+  const scrollRef = useRef(null)
+  const dobRowRef = useRef(null)
+  const setScrollRef = useCallback(n => { scrollRef.current = n; profileMem.ref?.(n) }, [profileMem.ref])
+  function showDobField(delay = 350) {
+    setPersonalOpen(true)
+    setTimeout(() => {
+      const node = scrollRef.current
+      if (!node || !dobRowRef.current) return
+      dobRowRef.current.measureLayout(findNodeHandle(node), (_x, y) => node.scrollTo({ y: Math.max(y - 140, 0), animated: true }), () => {})
+    }, delay)
+  }
+  // The "Etkinlik ekle" gate (E2) sends the person here for the date of birth: App passes a timestamp, handled once the form has loaded.
+  useEffect(() => {
+    if (!dobFocusAt || !savedForm) return
+    showDobField(600)
+    onDobFocusDone?.()
+  }, [dobFocusAt, !!savedForm])
   const confirmLeave = proceed => {
     if (!dirty) { proceed(); return }
     Alert.alert(t('unsavedTitle', lang), t('unsavedBody', lang), [
@@ -806,6 +833,11 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   //   optional — the server accepts a date of birth OR the age tick. Provider roles keep
   //   the old, stricter set unchanged.
   const isCustomer = (profile?.role ?? 'customer') === 'customer'
+  // The type scale is for customer accounts only. Strict on purpose: a missing role keeps today's look.
+  const elegant = profile?.role === 'customer'
+  const sx = elegant ? customerStyles : s
+  const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle
+  const drop = elegant ? { who: session?.user?.id, titleStyle: [sx.accordionTitle, headingFace(lang)] } : null   // Profil's drop-down sections: customers only
   const missingRequired =
     !form.first_name.trim() || !form.last_name.trim() || !form.display_name.trim() ||
     (!isCustomer && (!form.dobY || !form.dobM || !form.dobD || !form.nationality.trim())) ||
@@ -903,6 +935,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // not real. Read from savedForm, never from `form`: savedForm is what is IN the
   // database (set on load, and again on a successful save), so a name typed but not yet
   // saved does not unlock a switch whose effect depends on the saved row.
+  const savedDob = savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null
   const hasDisplayName = !!(savedForm?.display_name ?? '').trim()
   // Adding a new CURRENT enrolment while one is open requires closing that one in the same
   // form — the index leaves no other order. See saveEnrolment.
@@ -966,13 +999,14 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       <KeyboardAwareForm>
         <ScrollView
           {...profileMem}
+          ref={setScrollRef}
           contentContainerStyle={[s.container, underTabBar && { paddingBottom: tabFoot + FADE_H + 16 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           {underTabBar ? (
             // A tab root, like the guest Profile (components/shell/Settings.js): page title, no back.
-            <Text style={s.pageTitle} accessibilityRole="header">{t('tabProfile', lang)}</Text>
+            <Text style={elegant ? [s.pageTitle, headingFace(lang)] : s.pageTitle} accessibilityRole="header">{t('tabProfile', lang)}</Text>
           ) : (
             <View style={s.header}>
               <BackButton lang={lang} onPress={() => confirmLeave(onBack)} style={s.backBtn} />
@@ -991,7 +1025,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                 <Feather name="edit-2" size={11} color="#fff" />
               </View>
             </TouchableOpacity>
-            <Text style={s.emailText}>{session.user.email ?? t('guestLabel', lang)}</Text>
+            <Text style={sx.emailText}>{session.user.email ?? t('guestLabel', lang)}</Text>
             <View style={s.rolePill}>
               {(profile?.role ?? 'customer') === 'customer'
                 ? <Text style={s.rolePillText}>{t('roleCustomer', lang)}</Text>
@@ -1003,7 +1037,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
             <TouchableOpacity style={s.modalBackdrop} activeOpacity={1} onPress={() => setShowAvatarPicker(false)} />
             <View style={s.modalSheet}>
               <View style={s.modalHandle} />
-              <Text style={s.modalTitle}>{t('chooseAvatar', lang)}</Text>
+              <Text style={elegant ? [s.modalTitle, scale.heading, headingFace(lang)] : s.modalTitle}>{t('chooseAvatar', lang)}</Text>
 
               <TouchableOpacity style={s.uploadBtn} onPress={pickAndUploadPhoto} disabled={avatarUploading}>
                 {avatarUploading
@@ -1036,7 +1070,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
             </View>
           </Modal>
 
-          <View style={s.memberCard}>
+          <View style={[s.memberCard, drop && { marginBottom: 24 }]}>
             <View style={s.memberCardTop}>
               <View>
                 <Text style={s.memberLabel}>{t('membershipId', lang)}</Text>
@@ -1049,14 +1083,19 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
             <Text style={s.memberSub}>{t('discountQrSoon', lang)}</Text>
           </View>
 
-          <TouchableOpacity style={s.accordionHeader} onPress={() => toggleSection(setPersonalOpen)} activeOpacity={0.7}
+          {drop ? (
+            <DropRow title={t('personalInfo', lang)} titleStyle={drop.titleStyle} summary={(savedForm?.display_name ?? '').trim()}
+              open={personalOpen} onPress={togglePersonal} />
+          ) : (
+          <TouchableOpacity style={s.accordionHeader} onPress={togglePersonal} activeOpacity={0.7}
             accessibilityRole="button" accessibilityState={{ expanded: personalOpen }} accessibilityLabel={t('personalInfo', lang)}>
-            <Text style={s.accordionTitle}>{t('personalInfo', lang)}</Text>
+            <Text style={sx.accordionTitle}>{t('personalInfo', lang)}</Text>
             <Ionicons name={personalOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondary} />
           </TouchableOpacity>
+          )}
           {personalOpen && (
-            <View>
-              <Text style={s.sectionHint}>{t('profileDetailsHint', lang)}</Text>
+            <View style={drop && { paddingTop: 4, paddingBottom: 16 }}>
+              <Text style={sx.sectionHint}>{t('profileDetailsHint', lang)}</Text>
 
               <View style={s.fieldGroup}>
                 <Text style={s.fieldLabel}>{t('pgFirstName', lang)}</Text>
@@ -1101,12 +1140,12 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                   placeholderTextColor={colors.textSecondary}
                 />
                 <NameFeedback state={nameState} lang={lang} onPick={n => set('display_name')(n)} />
-                <Text style={s.fieldHint}>{t('pgDisplayNameHint', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('pgDisplayNameHint', lang)}</Text>
               </View>
 
               <View style={s.fieldGroup}>
                 <Text style={s.fieldLabel}>{isCustomer ? t('pgDobOptional', lang) : t('pgDob', lang)}</Text>
-                <View style={s.dobRow}>
+                <View ref={dobRowRef} collapsable={false} style={s.dobRow}>
                   <TouchableOpacity style={[s.pickerBtn, { flex: 1 }]} onPress={() => setPicker('day')} activeOpacity={0.7}>
                     <Text style={[s.pickerBtnText, !form.dobD && s.pickerBtnPlaceholder]} numberOfLines={1}>
                       {form.dobD ? String(form.dobD) : t('pgDay', lang)}
@@ -1132,7 +1171,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                     <View style={[s.checkbox, ageOk && s.checkboxOn]}>
                       {ageOk && <Feather name="check" size={14} color="#fff" />}
                     </View>
-                    <Text style={s.termsText}>{t('pgAgeConfirm', lang).replace('{age}', MIN_SIGNUP_AGE)}</Text>
+                    <Text style={sx.termsText}>{t('pgAgeConfirm', lang).replace('{age}', MIN_SIGNUP_AGE)}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -1341,7 +1380,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                             </Text>
                             <Feather name="chevron-down" size={16} color={colors.textSecondary} />
                           </TouchableOpacity>
-                          <Text style={s.fieldHint}>{t('eduCloseCurrentHint', lang)}</Text>
+                          <Text style={sx.fieldHint}>{t('eduCloseCurrentHint', lang)}</Text>
                         </View>
                       )}
 
@@ -1366,43 +1405,50 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           )}
 
           {ROUTE_MEDALS_LIVE && (
-            <OwnRouteBadges session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} rowStyle={s.marketingRow} labelStyle={s.marketingLabel} hintStyle={s.fieldHint} />
+            <OwnRouteBadges session={session} lang={lang} drop={drop} sectionStyle={s.marketingSection}
+              titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
 
           {EVENTS_SOCIAL && (
-            <MyPlans session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} hintStyle={s.fieldHint} onOpenEvent={onOpenEvent} />
+            <MyPlans session={session} lang={lang} drop={drop} sectionStyle={s.marketingSection}
+              titleStyle={sectionTitle} hintStyle={sx.fieldHint} onOpenEvent={onOpenEvent} />
+          )}
+
+          {/* Events organiser: Etkinliklerim. App passes the handler only while EVENTS_ORGANISER is on; customers only (provider accounts untouched). */}
+          {!!onOpenMyEvents && isCustomer && (
+            <EventsOrganiserRow session={session} lang={lang} drop={drop} sectionStyle={s.marketingSection} titleStyle={sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={() => showDobField()}
+              ready={!!savedForm} dob={savedDob} />
           )}
 
           {CHECKINS && (
-            <MyCheckins session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} rowStyle={s.marketingRow} labelStyle={s.marketingLabel} hintStyle={s.fieldHint} />
+            <MyCheckins session={session} lang={lang} drop={drop} sectionStyle={s.marketingSection}
+              titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
+
+          {!!onOpenDraw && !!drop && <DrawProfileRow session={session} lang={lang} birthDate={savedForm ? savedDob : undefined} drop={drop} onOpen={onOpenDraw} sectionStyle={s.marketingSection} titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} />}
 
           {/* Müze Pasaportu: stamps come from the check-ins above, so it lives under the same gate. */}
           {CHECKINS && (
-            <MuseumPassport session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} hintStyle={s.fieldHint} />
+            <MuseumPassport session={session} lang={lang} drop={drop} sectionStyle={s.marketingSection}
+              titleStyle={sectionTitle} hintStyle={sx.fieldHint} />
           )}
 
           {/* Bandabuliya: İlanlarım. App passes the handler only while MARKETPLACE is on (dev / Preview until go-live). */}
           {!!onOpenMyListings && !isGuest(session) && (
-            <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('menuMarketplace', lang)}</Text>
-              <Text style={s.fieldHint}>{t('mkTagline', lang)}</Text>
-              <TouchableOpacity style={s.marketingRow} onPress={onOpenMyListings} accessibilityRole="button" activeOpacity={0.7}>
-                <Text style={s.marketingLabel}>{t('mkMine', lang)}</Text>
+            <ProfileSection id="listings" drop={drop} title={t('menuMarketplace', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}>
+              <Text style={sx.fieldHint}>{t('mkTagline', lang)}</Text>
+              <TouchableOpacity style={[s.marketingRow, drop && { minHeight: TAP }]} onPress={onOpenMyListings} accessibilityRole="button" activeOpacity={0.7}>
+                <Text style={sx.marketingLabel}>{t('mkMine', lang)}</Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
               </TouchableOpacity>
-            </View>
+            </ProfileSection>
           )}
 
           {MODULE_FLAGS.studentHub && (
-            <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('menuStudentHub', lang)}</Text>
+            <ProfileSection id="student" drop={drop} title={t('menuStudentHub', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}
+              summary={canSee === null ? null : t(canSee ? 'profileListed' : 'profileNotListed', lang)}>
               <View style={s.marketingRow}>
-                <Text style={s.marketingLabel}>{t('pgListingOptIn', lang)}</Text>
+                <Text style={sx.marketingLabel}>{t('pgListingOptIn', lang)}</Text>
                 <Switch
                   value={listingOn}
                   onValueChange={toggleListing}
@@ -1427,13 +1473,13 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                      This sentence is what makes that ON non-deceptive — it says plainly
                      that they do not appear and what to do about it. */}
               {!hasDisplayName ? (
-                <Text style={s.fieldHint}>{t('eduListingNeedsDisplayName', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingNeedsDisplayName', lang)}</Text>
               ) : !enrolments?.length ? (
-                <Text style={s.fieldHint}>{t('eduListingNeedsEnrolment', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingNeedsEnrolment', lang)}</Text>
               ) : !hasListableEnrolment ? (
-                <Text style={s.fieldHint}>{t('eduListingNeedsRealUni', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingNeedsRealUni', lang)}</Text>
               ) : !listingOn ? (
-                <Text style={s.fieldHint}>{t('eduListingOffHint', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingOffHint', lang)}</Text>
               ) : null}
               {/* ► WHAT TURNING IT ON ACTUALLY DOES, IN BOTH STATES.
                   Until 2026-09-20 the ON state rendered NOTHING and toggleListing writes
@@ -1450,17 +1496,17 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                   policy itself got wrong before this. If either RETURNS TABLE changes,
                   this sentence is the other half of that edit. */}
               {hasDisplayName && hasListableEnrolment ? (
-                <Text style={s.fieldHint}>{ROUTE_MEDALS_LIVE ? t('eduListingDisclosureBadges', lang) : t('eduListingDisclosure', lang)}</Text>
+                <Text style={sx.fieldHint}>{ROUTE_MEDALS_LIVE ? t('eduListingDisclosureBadges', lang) : t('eduListingDisclosure', lang)}</Text>
               ) : null}
-            </View>
+            </ProfileSection>
           )}
 
           {blocks.length > 0 && (
-            <View style={s.blockedSection}>
+            <ProfileSection id="blocked" drop={drop} title={t('blockedPeople', lang)} summary={localDigits(blocks.length, lang)}
+              sectionStyle={s.blockedSection} titleStyle={sectionTitle}>
               {/* "Blocked reviewers" until 20261029 — this list now also holds people
                   blocked from a profile page or a conversation, so the heading had to
                   stop naming one of the two ways in. */}
-              <Text style={s.sectionTitle}>{t('blockedPeople', lang)}</Text>
               {/* ► AN UNNAMED ROW SAYS WHY IT IS UNNAMED. A bare date reads as a bug —
                       three identical rows and no way to tell them apart. The reason is
                       real and the user will accept it once told: reviews carry no name,
@@ -1496,7 +1542,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                   </View>
                 )
               })}
-            </View>
+            </ProfileSection>
           )}
 
           {/* Optional and withdrawable, in the one place a user goes looking for a
@@ -1504,10 +1550,10 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               off switch is scheduled for a later release is not a consent, and the
               wizard's hint already promises this row exists. */}
           {TERMS_CHECKBOX_LIVE && (
-            <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('marketingSectionTitle', lang)}</Text>
+            <ProfileSection id="offers" drop={drop} title={t('marketingSectionTitle', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}
+              summary={weekendOn === null ? null : tCount('profileSwitchesOn', (marketingOn ? 1 : 0) + (weekendOn ? 1 : 0), lang)}>
               <View style={s.marketingRow}>
-                <Text style={s.marketingLabel}>{t('pgMarketingOptIn', lang)}</Text>
+                <Text style={sx.marketingLabel}>{t('pgMarketingOptIn', lang)}</Text>
                 <Switch
                   value={marketingOn}
                   onValueChange={toggleMarketing}
@@ -1518,21 +1564,35 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                 />
               </View>
               {weekendOn !== null && (<>
-                <View style={s.marketingRow}>
-                  <Text style={s.marketingLabel}>{t('weekendDigestOptIn', lang)}</Text>
+                {/* Whole row flips it, as in Android Settings (Berke, 22 Dec: weekend picks
+                    only). The consent and privacy switches stay switch-only on purpose: a
+                    stray tap on their label must not change a consent. */}
+                <TouchableOpacity
+                  style={s.marketingRow}
+                  onPress={() => toggleWeekend(!weekendOn)}
+                  disabled={weekendBusy}
+                  activeOpacity={press.small}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: weekendOn, disabled: weekendBusy }}
+                  accessibilityLabel={t('weekendDigestOptIn', lang)}
+                >
+                  <Text style={sx.marketingLabel}>{t('weekendDigestOptIn', lang)}</Text>
                   <Switch
                     value={weekendOn}
                     onValueChange={toggleWeekend}
                     disabled={weekendBusy}
                     trackColor={{ true: colors.primary }}
                     thumbColor="#fff"
-                    accessibilityLabel={t('weekendDigestOptIn', lang)}
+                    importantForAccessibility="no-hide-descendants"
+                    accessibilityElementsHidden
                   />
-                </View>
-                <Text style={s.fieldHint}>{t('weekendDigestHint', lang)}</Text>
+                </TouchableOpacity>
+                <Text style={sx.fieldHint}>{t('weekendDigestHint', lang)}</Text>
               </>)}
-            </View>
+            </ProfileSection>
           )}
+
+          {drop && <DropEnd />}
 
           {/* Redesign: Profil is the one settings place. App.js passes the grouped rows
               (Tercihler · Destek · Yasal · Hesap); Legal then mounts only in App.js, and
@@ -1540,11 +1600,11 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           {settingsSlot ? settingsSlot({ onDeleteAccount: () => { setDeleteError(null); setDeleteConfirmVisible(true) } }) : (<>
           <View style={s.legalRow}>
             <TouchableOpacity onPress={() => setLegalTab('privacy')}>
-              <Text style={s.legalLink}>{t('privacyPolicy', lang)}</Text>
+              <Text style={sx.legalLink}>{t('privacyPolicy', lang)}</Text>
             </TouchableOpacity>
             <Text style={s.legalDot}>·</Text>
             <TouchableOpacity onPress={() => setLegalTab('terms')}>
-              <Text style={s.legalLink}>{t('termsOfService', lang)}</Text>
+              <Text style={sx.legalLink}>{t('termsOfService', lang)}</Text>
             </TouchableOpacity>
           </View>
 
@@ -1841,3 +1901,16 @@ const s = StyleSheet.create({
   eduSaveText:       { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.surface },
 
 })
+
+// Customer accounts: the same styles on the type scale (colour, margins and flex kept).
+const customerStyles = {
+  ...s,
+  sectionTitle:   { ...s.sectionTitle, ...scale.name, color: colors.textPrimary },
+  accordionTitle: { ...s.accordionTitle, ...scale.name, flexShrink: 1, marginRight: 8 },
+  sectionHint:    { ...s.sectionHint, ...scale.meta },
+  fieldHint:      { ...s.fieldHint, ...scale.meta },
+  termsText:      { ...s.termsText, ...scale.small },
+  emailText:      { ...s.emailText, ...scale.body },
+  marketingLabel: { ...s.marketingLabel, ...scale.small },
+  legalLink:      { ...s.legalLink, ...scale.small },
+}

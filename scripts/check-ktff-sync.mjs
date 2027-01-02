@@ -110,7 +110,7 @@ eq([p503.delayMs / MIN, p503.stop], [60, false], '503 without header: exponentia
 eq(planBackoff({ outcome: 'http', status: 429, failCount: 0, nowMs: NOW }).delayMs / MIN, 15, '429 without header: 15 min')
 for (const [o, s] of [['http', 500], ['http', 502], ['network', 0], ['non_json', -1], ['store', 0]])
   eq(planBackoff({ outcome: o, status: s, failCount: 1, nowMs: NOW }).delayMs / MIN, 30, `${o} ${s}: exponential`)
-for (const s of [404, 422]) eq(planBackoff({ outcome: 'http', status: s, failCount: 5, nowMs: NOW }).delayMs / HOUR, 6, `${s}: 6 h`)
+for (const [s, h] of [[404, 1], [422, 6]]) eq(planBackoff({ outcome: 'http', status: s, failCount: 5, nowMs: NOW }).delayMs / HOUR, h, `${s}: ${h} h, however many failures`)
 eq([parseRetryAfter('30', NOW), parseRetryAfter(null, NOW), parseRetryAfter('soon', NOW), parseRetryAfter(new Date(NOW - 5000).toUTCString(), NOW)], [30000, null, null, 0], 'Retry-After parsing')
 
 // one request
@@ -222,7 +222,8 @@ const runWith = (st, fx) => runKtff(st, { fetchImpl: fx, copyLogo: cp(fx), nowFn
   const st = memStore(); const fx = scriptedFetch(okScript)
   const out = await runWith(st, fx)
   check(fx.calls.length <= REQUEST_BUDGET, `a run spends at most ${REQUEST_BUDGET} requests, spent ${fx.calls.length}`)
-  eq(fx.calls.slice(0, 5).map(c => c.k), ['standings', 'fixtures:1:now', 'fixtures:2:now', 'fixtures:1:4', 'fixtures:2:4'], 'order: standings, this week, previous week')
+  eq(fx.calls.slice(0, 7).map(c => c.k), ['standings', 'fixtures:1:now', 'fixtures:2:now', 'fixtures:1:4', 'fixtures:2:4', 'fixtures:1:6', 'fixtures:2:6'], 'order: standings, this week, previous week, next week')
+  eq(new Set(fx.calls.map(c => c.k)).size, fx.calls.length, 'no week is asked for twice in one run (backfill skips the next week)')
   check(fx.calls.every(c => c.origin === KTFF_ORIGIN), 'every request sends the Origin')
   check(out.ok === true, 'first run ok')
   eq(st.s.leagues.get(1).current_week, 5, 'current_week from selected_week')
@@ -415,6 +416,117 @@ let teamScriptShared = null   // the same scenario, reused by the run-record che
   const fx2 = scriptedFetch((k, init) => (init.headers['If-None-Match'] ? res(304, '') : okScript(k)))
   await runWith(st, fx2)
   eq(fx2.calls.length, 10, 'request count unchanged: a full 304 run spends 10')
+}
+
+// NEXT WEEK ON EVERY RUN: kick-off times KTFF publishes before it switches its current week
+{
+  const wk = (L, w, time, o = {}) => ({ league_id: L, name_tr: `L${L}`, name_en: `L${L}`, logo: '', selected_week: w, available_weeks: o.avail ?? [4, 5, 6],
+    data_tr: o.empty ? [] : [m(L * 1000 + w, 'H', 'A', '', '', time)], data_en: [] })
+  // w6 = the kick-off text week 6 carries; over = per-endpoint replacement answers
+  const script = (w6, over = {}, avail) => (k, init) => {
+    if (over[k]) return over[k]()
+    if (k === 'standings') return res(200, standingsJson, { etag: '"s"' })
+    const [, L, w] = k.split(':')
+    const body = wk(+L, w === 'now' ? 5 : +w, w === '6' ? w6 : '2026-11-22 15:00', { avail })
+    const etag = `"${k}-${w === '6' ? w6 : 'x'}"`
+    return init.headers['If-None-Match'] === etag ? res(304, '') : res(200, body, { etag })
+  }
+  const TBD = '2026-11-29 00:00', REAL = '2026-11-28 14:00'
+  const wk6 = (st, L = 1) => st.s.fixtures.get(L * 1000 + 6)
+  const start = async () => { nowT = Date.UTC(2026, 10, 23, 9, 0, 0); const st = memStore(); await runWith(st, scriptedFetch(script(TBD))); nowT += 6 * HOUR; return st }
+
+  let st = await start()
+  eq(wk6(st).match_local, TBD, 'next week: the placeholder is stored first')
+  let fx = scriptedFetch(script(REAL)); let out = await runWith(st, fx)
+  eq([1, 2].map(L => [wk6(st, L).match_local, wk6(st, L).kickoff_at]), [[REAL, '2026-11-28T12:00:00.000Z'], [REAL, '2026-11-28T12:00:00.000Z']], 'next week: a published kick-off replaces 00:00 while KTFF is still on the current week')
+  eq([st.s.leagues.get(1).current_week, st.s.leagues.get(2).current_week, st.s.leagues.get(1).available_weeks], [5, 5, [4, 5, 6]], 'next week: the current week and the week list do not move')
+  eq([fx.calls.length, out.ok], [7, true], 'next week: a steady run spends 7 requests')
+  nowT += 6 * HOUR; fx = scriptedFetch(script('2026-11-28 17:00')); await runWith(st, fx)
+  eq(wk6(st).match_local, '2026-11-28 17:00', 'next week: a moved kick-off is picked up too')
+  nowT += 6 * HOUR; fx = scriptedFetch(script('2026-11-28 17:00')); await runWith(st, fx)
+  eq(st.s.states.get('fixtures:1:6').last_status, 304, 'next week: unchanged = 304, with the stored ETag')
+
+  // not listed by KTFF: no request
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore(); fx = scriptedFetch(script(REAL, {}, [4, 5])); await runWith(st, fx)
+  eq(fx.calls.some(c => c.k.endsWith(':6')), false, 'next week: not in the week list = not requested')
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore(); fx = scriptedFetch(script(REAL, {}, [4, 5, 7])); await runWith(st, fx)
+  eq(fx.calls.filter(c => c.k === 'fixtures:1:7').length, 1, 'next week: a gap in the week list takes the nearest later week, once')
+
+  // failures of the next week alone never stop the scores; its own clock is kept
+  for (const [name, bad, waitMin] of [['404', () => res(404, ''), 60], ['500', () => res(500, ''), 15], ['network', () => { throw new Error('down') }, 15]]) {
+    st = await start(); const held = wk6(st).match_local; const n = st.s.fixtures.size
+    out = await runWith(st, scriptedFetch(script(REAL, { 'fixtures:1:6': bad })))
+    eq([wk6(st).match_local, st.s.fixtures.size, wk6(st, 2).match_local], [held, n, REAL], `next week ${name}: nothing deleted or changed, the other league still updated`)
+    eq([out.ok, out.next_allowed_at, st.s.states.get('standings').next_allowed_at ?? null], [false, null, null], `next week ${name}: recorded as a failure, but the global gate stays open`)
+    eq(st.s.states.get('fixtures:1:6').next_allowed_at, new Date(nowT + waitMin * MIN).toISOString(), `next week ${name}: its own clock`)
+    nowT += (waitMin - 1) * MIN; fx = scriptedFetch(script(REAL)); const held2 = await runWith(st, fx)
+    eq([fx.calls.some(c => c.k === 'fixtures:1:6'), fx.calls.some(c => c.k === 'fixtures:1:now')], [false, true], `next week ${name}: inside its clock it is skipped, this week still runs`)
+    eq([held2.ok, ktffRunRecord(held2)], [false, ktffRunRecord(out)], `next week ${name}: a run that skips it is still red with the same reason (no false "recovered")`)
+    nowT += 2 * MIN; const back = await runWith(st, scriptedFetch(script(REAL)))
+    eq([wk6(st).match_local, st.s.states.get('fixtures:1:6').fail_count, back.ok], [REAL, 0, true], `next week ${name}: retried after its clock, then green`)
+  }
+  for (const s of [403, 429]) {
+    st = await start(); fx = scriptedFetch(script(REAL, { 'fixtures:1:6': () => res(s, '') })); out = await runWith(st, fx)
+    eq([fx.calls.at(-1).k, st.s.states.get('standings').next_allowed_at], ['fixtures:1:6', out.next_allowed_at], `next week ${s}: everything stops and the global gate closes`)
+    check(out.next_allowed_at !== null, `next week ${s}: the gate has a time`)
+  }
+  // an answer labelled as another week or league is refused before any write (it would overwrite and prune that other week)
+  for (const [name, o] of [['the current week', { selected_week: 5 }], ['the other league', { league_id: 2 }]]) {
+    st = await start(); const before = st.s.fixtures.size
+    const answer = { ...wk(1, 6, REAL), name_tr: 'BAD', data_tr: [m(777, 'H', 'A', '', '', REAL)], ...o }
+    out = await runWith(st, scriptedFetch(script(TBD, { 'fixtures:1:6': () => res(200, answer, { etag: '"bad"' }) })))
+    eq([st.s.fixtures.has(777), st.s.fixtures.has(1005), st.s.fixtures.has(2006), st.s.fixtures.size], [false, true, true, before], `next week labelled ${name}: nothing written, nothing deleted`)
+    eq([...st.s.leagues.values()].some(x => x.name_tr === 'BAD'), false, `next week labelled ${name}: leagues untouched`)
+    eq([ktffRunRecord(out).errorClass, st.s.states.get('fixtures:1:6').etag === '"bad"', st.s.states.get('standings').next_allowed_at ?? null], ['ktff_bad_body', false, null], `next week labelled ${name}: recorded as a bad answer, its ETag not kept, scores not held back`)
+  }
+  // a first run whose next-week request fails: backfill does not ask again in the same run
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore(); fx = scriptedFetch(script(REAL, { 'fixtures:1:6': () => res(500, '') })); await runWith(st, fx)
+  eq(fx.calls.filter(c => c.k === 'fixtures:1:6').length, 1, 'next week: a failed first request is not repeated by backfill')
+  // our own write failing for next week only
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore()
+  { const put = st.upsertFixtures; st.upsertFixtures = async rows => { if (rows.some(x => x.league_id === 1 && x.week === 6)) throw new Error('db down'); return put(rows) } }
+  out = await runWith(st, scriptedFetch(script(REAL)))
+  eq([out.ok, out.next_allowed_at, st.s.states.get('fixtures:1:6').fail_count, st.s.fixtures.has(1005)], [false, null, 1, true], 'next week: a failed write is red but does not hold back this week')
+  // last week of the season
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore(); fx = scriptedFetch(script(REAL, {}, [3, 4, 5])); out = await runWith(st, fx)
+  eq([out.ok, fx.calls.some(c => c.k.endsWith(':6'))], [true, false], 'last week of the season: no next week, the run is fine')
+  // KTFF switches its week between runs: 6 is next, then current (played), then previous (a late correction)
+  {
+    nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore()
+    const at = (cur, sc) => (k, init) => {
+      if (k === 'standings') return res(200, standingsJson, { etag: '"s"' })
+      const [, L, w] = k.split(':'); const n = w === 'now' ? cur : +w
+      const body = { ...wk(+L, n, REAL, { avail: [4, 5, 6, 7] }), data_tr: [m(+L * 1000 + n, 'H', 'A', n === 6 ? sc : '', n === 6 ? sc : '', REAL)] }
+      const etag = `"${L}-${n}-${n === 6 ? sc : ''}"`
+      return init.headers['If-None-Match'] === etag ? res(304, '') : res(200, body, { etag })
+    }
+    const seen = []
+    for (const [cur, sc] of [[5, ''], [6, ''], [6, '2'], [7, '2'], [7, '3']]) {
+      out = await runWith(st, scriptedFetch(at(cur, sc))); nowT += 6 * HOUR
+      seen.push([out.ok, st.s.leagues.get(1).current_week, wk6(st)?.match_local, wk6(st)?.home_score ?? ''])
+    }
+    eq(seen, [[true, 5, REAL, ''], [true, 6, REAL, ''], [true, 6, REAL, '2'], [true, 7, REAL, '2'], [true, 7, REAL, '3']], 'week switch: next -> current -> previous keeps the match, its time and its latest score')
+    eq(st.s.deletes, 0, 'week switch: nothing deleted')
+  }
+  // an empty answer keeps what we hold
+  st = await start(); await runWith(st, scriptedFetch(script(REAL, { 'fixtures:1:6': () => res(200, wk(1, 6, '', { empty: true })) })))
+  eq(wk6(st).match_local, TBD, 'next week: an empty answer deletes nothing')
+  // team ids: a reminder for a TEAM follower needs them before the week becomes current
+  st = await start(); Object.assign(wk6(st), { home_team_id: null, away_team_id: null, home_source_logo_url: 'https://ktff.org/logos/11.png' })
+  const teams = await st.loadStandingsTeams(); const want = resolveTeamId({ logo: 'https://ktff.org/logos/11.png', tr: 'H', en: null }, teams.filter(t => t.league_id === 1))
+  out = await runWith(st, scriptedFetch(script(TBD)))
+  check(want !== null, 'positive control: the logo resolves to a team')
+  eq(wk6(st).home_team_id, want, 'next week: missing team ids are resolved on a 304 day too')
+  eq(out.teams.unresolved_sides, [1, 2].reduce((n, L) => n + ['home_team_id', 'away_team_id'].filter(c => st.s.fixtures.get(L * 1000 + 5)[c] == null).length, 0), 'the unresolved count stays about the current week')
+}
+// the whole feed answers 404 (it moved, 2026-12-15): tried again after 1 hour, not 6
+{
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); await runWith(st, scriptedFetch(okScript)); const n = st.s.fixtures.size
+  nowT += 6 * HOUR; await runWith(st, scriptedFetch(() => res(404, '')))
+  eq([st.s.states.get('standings').next_allowed_at, st.s.fixtures.size], [new Date(nowT + HOUR).toISOString(), n], 'a 404 feed: the gate is 1 hour, nothing deleted')
+  nowT += 59 * MIN; eq((await runWith(st, scriptedFetch(okScript))).skipped, 'backoff', 'a 404 feed: still waiting at 59 minutes')
+  nowT += MIN; eq((await runWith(st, scriptedFetch(okScript))).ok, true, 'a 404 feed: back after 1 hour')
 }
 
 // the function deployed BEFORE migration 20261275: the team id columns are not there yet (PGRST204 from PostgREST, or 42703)

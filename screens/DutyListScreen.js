@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import LocationOffRow from '../components/LocationOffRow'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Linking, SectionList, FlatList, ScrollView } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated, useWindowDimensions } from 'react-native'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import PageBackground from '../components/PageBackground'
@@ -11,11 +11,16 @@ import { t, dateLocale } from '../constants/i18n'
 import { intlTrusted, monthNames } from '../constants/months'
 import { REGION_TO_DUTY } from '../constants/regions'
 import { dutyStatus, localDateKey, DUTY_FRESH, DUTY_PARTIAL } from '../utils/dutyStatus'
+import { peekList, readList, saveList } from '../utils/listCache'
+import { withTimeout } from '../utils/withTimeout'
 import { buildFacilityIndex, buildCoordsIndex, dutyRowCoords } from '../utils/dutyFacilityMatch'
 import { REDESIGN } from '../constants/redesign'
-import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, CardSkeleton, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
-import { CARD_BG } from '../components/ui/ModuleScreen'
-import { colors as C, category, type, radii, elevation } from '../constants/theme'
+import { ScreenHeader as KitHeader, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, BottomSheet, EmptyState, FilterBar } from '../components/ui'
+import { colors as C, type, scale, radii, motion, space, withAlpha } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
+import { HEADER_BAND } from '../components/ui/ModuleScreen'
+import useReduceMotion from '../utils/useReduceMotion'
+import { dutyActionsStacked, CALL_SHARE, BTN_PAD } from '../utils/dutyActions'
 
 // KTEB publish the roster and are the fallback we send people to. Their number is the
 // office line; the page shows TODAY's list for every region.
@@ -175,44 +180,65 @@ function PharmacyCard({ item, showRegionBadge, lang }) {
 // Redesign: the equal list card. Same URLs as PharmacyCard, byte for byte; no ranking of
 // any kind — the order is the list's own (district, then name; or nearest-first).
 // Redesign duty card: the LIVE app's layout (Berke, 2026-10-01: "cards are too tall") in the new
-// card style — 93% white, radius 20, elevation.card, kit type tokens. No icon well. Equal for every
-// pharmacy. Row 1 name + hours pill · row 2 region chip + straight-line distance · row 3 address
+// card style — a row of one solid white panel (elegance pass c), kit type tokens. No icon well. Equal for every
+// pharmacy. Row 1 name + hours · row 2 region + straight-line distance · row 3 address
 // (one line; the whole info block is one screen-reader stop) · row 4 the NUMBER on a solid teal
 // button + Yol Tarifi outlined, 44pt. Directions URL unchanged (name + address + country search).
-// Measured at 320dp (Inter Bold 14): the number needs 0.86 scale, "Cómo llegar" 0.78 — both above
-// their minimumFontScale; English uses the short "Directions" ("Get Directions" needed 0.66).
-function PharmacyCardRedesign({ item, showRegionBadge, lang }) {
+// Side by side only where both texts fit at full size (360dp and up at normal text; Spanish from about 390dp).
+// On a smaller phone or with larger system text the two buttons stack (utils/dutyActions.js).
+//
+// Feel pass D (Berke, 2026-12-22, option A): a tap on the info block opens the full address in the same card and dims
+// the other cards slightly. No height animation; the dim fades (off with reduce motion). Only the card's contents fade:
+// fading the whole card let the page photo show through it and muddied the text (seen on the test phone). The call and directions
+// buttons stay outside the tappable block and work the same, open or not. The block's label already reads the full
+// address, so a screen reader only hears the new expanded state: no new text.
+const DIM = 0.55
+// Elegance pass c (2026-12-25): one solid white panel per region, rows split by hairlines. `top`/`bottom` round the
+// panel's ends; the hairline sits outside the fading part, so dimming never fades it.
+function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim = false, onToggle, top = false, bottom = false, line = false }) {
   const region = showRegionBadge && item.region ? regionLabel(item.region, lang) : null
   const dist = item._dist != null ? `${item._dist.toFixed(1)} km ${t('dutyStraightLine', lang)}` : null
   const infoLabel = [item.name, `${item.open_from}–${item.open_until}`, region, dist, item.address].filter(Boolean).join(', ')
+  const reduce = useReduceMotion()
+  const { width, fontScale } = useWindowDimensions()
+  const stacked = dutyActionsStacked({ width, fontScale, lang, phone: item.phone })
+  const fade = useRef(new Animated.Value(dim ? DIM : 1)).current
+  useEffect(() => {
+    if (reduce) { fade.setValue(dim ? DIM : 1); return }
+    Animated.timing(fade, { toValue: dim ? DIM : 1, duration: motion.fast, useNativeDriver: true }).start()
+  }, [dim, reduce, fade])
   return (
-    <View style={r.pCard}>
-      <View accessible accessibilityLabel={infoLabel}>
+    <View style={[r.pRow, top ? r.panelTop : r.pJoin, bottom && r.panelBottom]}>
+      {line ? <View style={r.line} /> : null}
+      <Animated.View style={[r.pBody, { opacity: fade }]}>
+      {/* The slop keeps a one-line row (42pt) as tall to tap as the two-line rows the old hours pill caused (62pt). */}
+      <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle} hitSlop={{ top: 12, bottom: 8 }}
+        accessible accessibilityLabel={infoLabel} accessibilityRole="button" accessibilityState={{ expanded: open }}>
       <View style={r.pTop}>
         <Text style={r.pName} numberOfLines={2}>{item.name}</Text>
-        <View style={r.pHours}><Text style={r.pHoursText} numberOfLines={1}>{item.open_from}–{item.open_until}</Text></View>
+        <Text style={r.pHours} numberOfLines={1}>{item.open_from}–{item.open_until}</Text>
       </View>
       {region || dist ? (
         <View style={r.pMeta}>
-          {region ? <View style={r.pRegion}><Text style={r.pRegionText} numberOfLines={1}>{region}</Text></View> : null}
+          {region ? <Text style={r.pRegionText} numberOfLines={1}>{region}</Text> : null}
           {region && dist ? <Text style={r.pMetaText}>·</Text> : null}
           {dist ? <Text style={[r.pMetaText, { flexShrink: 1 }]} numberOfLines={1}>{dist}</Text> : null}
         </View>
       ) : null}
       {item.address ? (
-        <Text style={r.pAddress} numberOfLines={1}>{item.address}</Text>
+        <Text style={r.pAddress} numberOfLines={open ? undefined : 1}>{item.address}</Text>
       ) : null}
-      </View>
-      <View style={r.pActions}>
+      </TouchableOpacity>
+      <View style={[r.pActions, stacked && r.pActionsStacked]}>
         {item.phone ? (
-          <TouchableOpacity style={[r.pBtn, r.pCall]} activeOpacity={0.8}
+          <TouchableOpacity style={[r.pBtn, r.pCall, stacked && r.pBtnStacked]} activeOpacity={0.8}
             onPress={() => Linking.openURL(`tel:${item.phone.replace(/\s+/g, '')}`)}
             accessibilityRole="button" accessibilityLabel={`${t('call', lang)} ${item.phone}`}>
             <Ionicons name="call" size={15} color="#FFFFFF" />
             <Text style={r.pCallText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{item.phone}</Text>
           </TouchableOpacity>
         ) : null}
-        <TouchableOpacity style={[r.pBtn, r.pDir]} activeOpacity={0.8}
+        <TouchableOpacity style={[r.pBtn, r.pDir, stacked && r.pBtnStacked]} activeOpacity={0.8}
           onPress={() => Linking.openURL(
             `https://maps.google.com/?q=${encodeURIComponent(
               [item.name, item.address, 'Kuzey Kıbrıs'].filter(Boolean).join(', ')
@@ -223,12 +249,13 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang }) {
           <Text style={r.pDirText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t('dutyDirections', lang)}</Text>
         </TouchableOpacity>
       </View>
+      </Animated.View>
     </View>
   )
 }
 
-function MesaryaNoteRedesign({ lang }) {
-  return <InfoBanner icon="information-circle-outline" category="health" message={t('dutyMesaryaWeekdayNote', lang)} style={r.note} />
+function MesaryaNoteRedesign({ lang, style }) {
+  return <Text style={[r.note, style]}>{t('dutyMesaryaWeekdayNote', lang)}</Text>
 }
 
 function DutyChip({ text, active, chevron, onPress }) {
@@ -244,7 +271,7 @@ function DutyChip({ text, active, chevron, onPress }) {
 // The nine KTEB regions; "Tümü" is the other chip, so the sheet has no reset row.
 function RegionSheet({ visible, selected, onPick, onClose, lang }) {
   return (
-    <BottomSheet visible={visible === true} onClose={onClose} title={t('dutyRegionSheetTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible === true} onClose={onClose} title={t('dutyRegionSheetTitle', lang)} lang={lang} adaHeading>
       <ScrollView>
         {DISTRICT_ORDER.map(name => {
           const on = name === selected
@@ -261,24 +288,47 @@ function RegionSheet({ visible, selected, onPick, onClose, lang }) {
   )
 }
 
+// The saved list is valid for its own calendar day only: yesterday's pharmacies shown as today's would send someone to a
+// closed door, so another day's copy is never read (utils/listCache.js scope).
+const SAVED_KEY = 'duty'
+const savedOpts = day => ({ scope: day, maxAgeMs: 26 * 3600e3, valid: d => Array.isArray(d?.rows) && d.rows.length > 0 })
+const LOAD_TIMEOUT_MS = 20000
+const DAY_CHECK_MS = 20000
+
 // `initialRegion` is a canonical region slug (a city-welcome link, or the home city when
 // App.js has no GPS fix). We hoist that
 // region's sections to the top rather than scrolling to them: the list is short,
 // and SectionList.scrollToLocation throws when the index is out of range — which
 // it would be on any day that region has no duty pharmacy.
 export default function DutyListScreen({ onBack, lang, userLocation, locationDenied, locationCanAsk = true, onEnableLocation, initialRegion = null }) {
-  const [rows, setRows] = useState([])
-  const [facIndex, setFacIndex] = useState(() => new Map())
-  const [coordsIndex, setCoordsIndex] = useState(() => new Map())
-  const [loading, setLoading] = useState(true)
+  const insets = useSafeAreaInsets()
+  // localDateKey(), not toISOString(): TRNC is UTC+2/+3, so between local midnight
+  // and 03:00 the UTC date is still YESTERDAY — precisely the hours someone is
+  // hunting for a duty pharmacy.
+  const [day, setDay] = useState(() => localDateKey())
+  const [first] = useState(() => peekList(SAVED_KEY, savedOpts(day)))
+  const [rows, setRows] = useState(first?.data.rows ?? [])   // each row carries `pos`, its matched coordinates or null
+  const [loading, setLoading] = useState(!first)             // nothing to show yet: placeholders
+  const [refresh, setRefresh] = useState('updating')         // 'updating' | 'updated' | 'failed', with rows on screen
+  const [updatedAt, setUpdatedAt] = useState(first?.at ?? null)
+  const [scrolled, setScrolled] = useState(false)
+  const [headerH, setHeaderH] = useState(0)
+  const shownRef = useRef(!!first)                           // today's rows are on screen: a failed or empty read keeps them
+  const loadSeq = useRef(0)
   // 'fresh' | 'stale' | 'absent' — see utils/dutyStatus.js. Only 'fresh' is a good state.
-  const [status, setStatus] = useState(DUTY_FRESH)
+  const [status, setStatus] = useState(first?.data.status ?? DUTY_FRESH)
   // A failed READ, as opposed to a roster that is genuinely stale/absent. Both land on the
   // KTEB card; only this one is worth a retry.
   const [fetchError, setFetchError] = useState(false)
   // Redesign region filter. Plain state on purpose: the screen always reopens on "Tümü".
   const [region, setRegion] = useState(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  // The one card showing its full address (feel pass D); a second tap on it, or on another card, moves or closes it.
+  const [openId, setOpenId] = useState(null)
+  const toggleOpen = id => setOpenId(o => (o === id ? null : id))
+  // Never leave every card dimmed: a new region or a refresh that drops the open pharmacy closes it.
+  useEffect(() => { setOpenId(null) }, [region])
+  useEffect(() => { if (openId != null && !rows.some(x => x.id === openId)) setOpenId(null) }, [rows, openId])
 
   // ee28b42's condition, restored unchanged: distance sorting is on only when we actually
   // have a fix. locationDenied is checked separately from userLocation because a denied
@@ -292,17 +342,19 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
   // lands, and the city on top must not drop back under the user's thumb. undefined = not yet
   // frozen (null is a real value: nothing hoisted).
   const [lockedHoist, setLockedHoist] = useState(undefined)
+  // A saved list can paint before the GPS fix, so it does not freeze anything by itself: the refresh finishing or the
+  // first scroll does, whichever comes first.
+  const settled = !loading && (refresh !== 'updating' || scrolled)
   useEffect(() => {
-    if (!loading && lockedSort === null) { setLockedSort(liveSortByDistance); setLockedHoist(initialRegion) }
-  }, [loading])
+    if (settled && lockedSort === null) { setLockedSort(liveSortByDistance); setLockedHoist(initialRegion) }
+  }, [settled])
   const sortByDistance = lockedSort ?? liveSortByDistance
   const hoistRegion = lockedHoist === undefined ? initialRegion : lockedHoist
 
-  async function load() {
-      // localDateKey(), not toISOString(): TRNC is UTC+2/+3, so between local midnight
-      // and 03:00 the UTC date is still YESTERDAY — precisely the hours someone is
-      // hunting for a duty pharmacy.
-      const today = localDateKey()
+  async function load(today) {
+    const seq = ++loadSeq.current
+    setRefresh('updating')
+    try {
       // The newest duty_date is what separates "we never had this" from "it ran out",
       // and the two need different words even though they share a card.
       // Pharmacies WITH coordinates only. A match to a coordinate-less facility yields no
@@ -311,26 +363,32 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
       // crosses PostgREST's max-rows cap, which a plain .limit() cannot.
       // pharmacy_coords FIRST (roster-keyed, Berke's on-the-ground pins; 20261079), facilities
       // as the per-row fallback — see dutyRowCoords. Pinned rows only, same count guard.
-      const [{ data, error: dutyErr }, { data: newest, error: newestErr }, { data: facs, count: facCount }, { data: pins, count: pinCount }] = await Promise.all([
+      const [{ data, error: dutyErr }, { data: newest, error: newestErr }, { data: facs, count: facCount }, { data: pins, count: pinCount }] = await withTimeout(signal => Promise.all([
         supabase.from('duty_list')
           .select('id, name, address, phone, open_from, open_until, region')
-          .eq('duty_date', today),
-        supabase.from('duty_list').select('duty_date').order('duty_date', { ascending: false }).limit(1),
+          .eq('duty_date', today).abortSignal(signal),
+        supabase.from('duty_list').select('duty_date').order('duty_date', { ascending: false }).limit(1).abortSignal(signal),
         supabase.from('facilities')
           .select('name, latitude, longitude', { count: 'exact' })
           .eq('type', 'pharmacy')
-          .not('latitude', 'is', null),
+          // Public rows only: an owner or admin also reads hidden ones, and the matched pin is saved on the phone.
+          .is('hidden_at', null).in('status', ['active', 'trial'])
+          .not('latitude', 'is', null).abortSignal(signal),
         supabase.from('pharmacy_coords')
           .select('name, region, lat, lng', { count: 'exact' })
-          .not('lat', 'is', null),
-      ])
+          .not('lat', 'is', null).abortSignal(signal),
+      ]), LOAD_TIMEOUT_MS)
+      if (seq !== loadSeq.current) return
+      // Zero rows is never the truth (utils/dutyStatus.js), so it never replaces rows already shown for today.
+      if (!data?.length && shownRef.current) { setRefresh('failed'); return }
       setFetchError(!!(dutyErr || newestErr))
       // District coverage, not row count — see the threshold note in utils/dutyStatus.js.
-      setStatus(dutyStatus({
+      const nextStatus = dutyStatus({
         todayCount: data?.length ?? 0,
         todayDistricts: new Set((data ?? []).map(r => r.region)).size,
         maxDate: newest?.[0]?.duty_date ?? null,
-      }))
+      })
+      setStatus(nextStatus)
 
       // A truncated read would silently drop distances for the pharmacies past the cap and
       // look completely normal — a short valid array, no error. Comparing the exact count
@@ -341,28 +399,67 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
       if (pins && pinCount != null && pins.length < pinCount) {
         console.warn(`duty: pharmacy_coords truncated (${pins.length} of ${pinCount}) — those rows fall back to facilities`)
       }
-      setCoordsIndex(buildCoordsIndex(pins))
-      setFacIndex(buildFacilityIndex(facs))
-      setRows(data ?? [])
-      setLoading(false)
+      const coordsIndex = buildCoordsIndex(pins)
+      const facIndex = buildFacilityIndex(facs)
+      const next = (data ?? []).map(row => ({ ...row, pos: dutyRowCoords(row, coordsIndex, facIndex) }))
+      const at = Date.now()
+      setRows(next); setUpdatedAt(at); setRefresh('updated'); setLoading(false)
+      if (next.length) {
+        shownRef.current = true
+        // A failed coordinates read has no distances: shown, but not worth keeping for the rest of the day.
+        if (facs && pins) saveList(SAVED_KEY, { rows: next, status: nextStatus }, { scope: today, at })
+      }
+    } catch {
+      if (seq !== loadSeq.current) return
+      if (!shownRef.current) setFetchError(true)
+      setRefresh('failed'); setLoading(false)
+    }
   }
-  useEffect(() => { load() }, [])
+
+  useEffect(() => {
+    let gone = false
+    load(day)
+    if (!shownRef.current) {
+      const seq = loadSeq.current
+      readList(SAVED_KEY, savedOpts(day)).then(m => {
+        if (!m || gone || shownRef.current || seq !== loadSeq.current) return
+        shownRef.current = true
+        setRows(m.data.rows); setStatus(m.data.status); setUpdatedAt(m.at); setFetchError(false); setLoading(false)
+        setRefresh(r => (r === 'updating' ? r : 'failed'))   // the read already ended without rows
+      })
+    }
+    return () => { gone = true }
+  }, [day])
+
+  // The screen can stay open, or come back from the background, past midnight: the rows are then another day's.
+  useEffect(() => {
+    const check = () => {
+      const today = localDateKey()
+      if (today === day) return
+      shownRef.current = false
+      loadSeq.current++
+      setRows([]); setStatus(DUTY_FRESH); setUpdatedAt(null); setLoading(true); setDay(today)
+    }
+    const timer = setInterval(check, DAY_CHECK_MS)
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') check() })
+    return () => { clearInterval(timer); sub.remove() }
+  }, [day])
 
   function retry() {
-    setLoading(true)
-    load()
+    if (!shownRef.current) setLoading(true)
+    load(day)
   }
 
   // Distances are DERIVED, not stored: userLocation resolves asynchronously in App.js and
   // can land after this screen mounts, so computing them in the fetch would leave a list
   // that never gains distances on a slow fix.
   const decorated = useMemo(() => rows.map(row => {
-    const pos = sortByDistance ? dutyRowCoords(row, coordsIndex, facIndex) : null
+    const pos = sortByDistance ? row.pos : null
     const dist = pos
       ? haversineKm(userLocation.latitude, userLocation.longitude, pos.latitude, pos.longitude)
       : null
     return { ...row, _dist: dist }
-  }), [rows, coordsIndex, facIndex, sortByDistance, userLocation?.latitude, userLocation?.longitude])
+  }), [rows, sortByDistance, userLocation?.latitude, userLocation?.longitude])
 
   // Filtered BEFORE both list shapes are built, so nearest-first and the district list both
   // honour the chip. Distance stays measured from the user, not from the region.
@@ -413,7 +510,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     [decorated],
   )
 
-  const d = new Date()
+  const d = new Date(`${day}T12:00:00`)   // the rows' own day, never the clock's
   // The app language, not the phone's ([] printed "Sunday, 18 October 2026" on a Turkish UI).
   // -u-ca-gregory and the intlTrusted fallback: same reasons as formatPetDate (constants/petsContent.js).
   let dateLabel = `${d.getDate()} ${monthNames(lang)[d.getMonth()]} ${d.getFullYear()}`
@@ -433,10 +530,24 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     // row is not: Mesarya on weekdays is normal, elsewhere it gets a short state + KTEB.
     const empty = decorated.length === 0
     const regionEmpty = !!region && !empty && shown.length === 0
+    const failed = refresh === 'failed'
+    // In the panel the time is a plain line; a failed refresh stays above the list, where scrolling cannot hide it.
+    const note = failed ? null : <UpdatedLabel plain state={refresh} at={updatedAt} lang={lang} style={r.noteTime} />
+    // Nearest-first needs location: offer it once, quietly (App.js enableLocation). It is the first row INSIDE the list,
+    // so it scrolls away and can never take the pharmacies' space, whatever the language or text size.
+    const locationOffer = locationDenied && !!onEnableLocation ? (
+      <>
+        <LocationOffRow flat lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.offer} />
+        <View style={r.line} />
+      </>
+    ) : null
     return (
-      <ModuleScreen topic="duty">
+      <ModuleScreen topic="duty" headerBand={Math.max(HEADER_BAND, headerH)}>
       <SafeAreaView style={r.safe} edges={['top']}>
-        <KitHeader onBack={onBack} title={t('dutyPharmacies', lang)} subtitle={dateLabel} lang={lang} />
+        {/* A two-line title plus the date is taller than the default scrim band: the band follows the header. */}
+        <View onLayout={e => setHeaderH(e.nativeEvent.layout.height)}>
+          <KitHeader onBack={onBack} title={t('dutyPharmacies', lang)} subtitle={dateLabel} lang={lang} adaHeading />
+        </View>
         {loading || !empty ? (
           <FilterBar>
             <DutyChip text={t('filterAll', lang)} active={region == null} onPress={() => setRegion(null)} />
@@ -446,22 +557,20 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
         <RegionSheet visible={sheetOpen} selected={region} lang={lang}
           onPick={name => { setRegion(name); setSheetOpen(false) }} onClose={() => setSheetOpen(false)} />
         <View style={r.container}>
+          {!empty && !loading && (failed || regionEmpty) ? <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={retry} style={r.updated} /> : null}
           {/* PARTIAL keeps its rows and its KTEB escape; flexShrink 0 for the same reason as
               the legacy notice (cropped once the list scrolls). */}
           {!loading && status === DUTY_PARTIAL ? (
             <View style={r.partial}>
               <InlineAlert message={t('dutyIncompleteNotice', lang)} />
-              <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 10 }} />
+              <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: space[12] }} />
             </View>
-          ) : null}
-          {/* Nearest-first needs location: offer it once, quietly (App.js enableLocation). */}
-          {!loading && locationDenied && !!onEnableLocation ? (
-            <LocationOffRow lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.partial} />
           ) : null}
 
           {loading ? (
-            <View style={{ paddingTop: 8 }}>
-              {[0, 1, 2].map(i => <CardSkeleton key={i} height={150} style={r.card} />)}
+            <View style={[r.panel, r.panelTop, r.panelBottom, { marginTop: space[4] }]} accessibilityState={{ busy: true }}>
+              {note}
+              {[0, 1, 2].map(i => <View key={i}>{i > 0 ? <View style={r.line} /> : null}<DutyCardSkeleton /></View>)}
             </View>
           ) : empty ? (
             /* An ERROR state, never an empty state: there is always a duty pharmacy in the
@@ -472,16 +581,16 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
                 <View style={r.errorIcon}>
                   <Ionicons name="alert-circle-outline" size={30} color={C.dangerInk} />
                 </View>
-                <Text style={r.errorTitle}>{t('dutyUnavailableTitle', lang)}</Text>
+                <Text style={[r.errorTitle, headingFace(lang)]}>{t('dutyUnavailableTitle', lang)}</Text>
                 <Text style={r.errorBody}>{t('dutyUnavailableBody', lang)}</Text>
-                <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 18, alignSelf: 'stretch' }} />
-                {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: 6 }} /> : null}
+                <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: space[16], alignSelf: 'stretch' }} />
+                {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: space[8] }} /> : null}
                 <Text style={r.attribution}>{t('dutyKtebAttribution', lang)}</Text>
               </View>
             </View>
           ) : regionEmpty ? (
             MESARYA_REGIONS.includes(region) ? (
-              <View style={r.listContent}><MesaryaNoteRedesign lang={lang} /></View>
+              <View style={r.listContent}><View style={[r.panel, r.panelTop, r.panelBottom, r.panelPad]}><MesaryaNoteRedesign lang={lang} /></View></View>
             ) : (
               <EmptyState icon="medkit-outline" category="health" style={r.regionEmpty}
                 title={t('dutyRegionEmpty', lang).replace('{region}', regionLabel(region, lang))}
@@ -491,26 +600,44 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
             <FlatList
               data={nearest}
               keyExtractor={item => item.id}
+              onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={r.listContent}
-              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang} />}
-              ListFooterComponent={region == null && mesaryaMissing ? <MesaryaNoteRedesign lang={lang} /> : null}
+              contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
+              extraData={openId}
+              ListHeaderComponent={locationOffer || note ? <View style={[r.panel, r.panelTop]}>{locationOffer}{note}</View> : null}
+              renderItem={({ item, index }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
+                top={index === 0 && !note && !locationOffer} bottom={index === nearest.length - 1} line={index > 0}
+                open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
+              ListFooterComponent={region == null && mesaryaMissing ? <View style={[r.panel, r.panelTop, r.panelBottom, r.panelPad, r.panelGap]}><MesaryaNoteRedesign lang={lang} /></View> : null}
             />
           ) : (
             <SectionList
               sections={sections}
               keyExtractor={item => item.id}
+              onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={r.listContent}
+              contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               stickySectionHeadersEnabled={false}
-              renderSectionHeader={({ section }) => (
-                <SectionHeader style={r.regionHeader}
-                  title={section.data.length > 0 ? `${regionLabel(section.title, lang)} · ${section.data.length}` : regionLabel(section.title, lang)} />
-              )}
-              renderSectionFooter={({ section }) => (
-                section.data.length === 0 ? <MesaryaNoteRedesign lang={lang} /> : null
-              )}
-              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={false} lang={lang} />}
+              renderSectionHeader={({ section }) => {
+                const first = section.title === sections[0]?.title
+                const none = section.data.length === 0
+                return (
+                  <View style={[r.panel, r.panelTop, !first && r.panelGap, none && r.panelBottom]}>
+                    {first ? locationOffer : null}
+                    {first ? note : null}
+                    <View style={[r.regionHead, none && r.regionHeadNone]}>
+                      <Text style={[r.regionTitle, headingFace(lang)]} accessibilityRole="header">
+                        {none ? regionLabel(section.title, lang) : `${regionLabel(section.title, lang)} · ${section.data.length}`}
+                      </Text>
+                      {none ? <MesaryaNoteRedesign lang={lang} style={r.noteUnderHead} /> : null}
+                    </View>
+                  </View>
+                )
+              }}
+              extraData={openId}
+              renderItem={({ item, index, section }) => <PharmacyCardRedesign item={item} showRegionBadge={false} lang={lang}
+                bottom={index === section.data.length - 1} line={index > 0}
+                open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
             />
           )}
         </View>
@@ -706,34 +833,50 @@ const r = StyleSheet.create({
   safe:         { flex: 1 },
   container:    { flex: 1, paddingHorizontal: 16 },
   center:       { flex: 1, justifyContent: 'center' },
-  listContent:  { paddingTop: 4, paddingBottom: 40 },
-  card:         { marginBottom: 10 },
-  pCard:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: 16, marginBottom: 10, ...elevation.card },
-  pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  pName:        { ...type.rowTitle, fontFamily: 'Inter_700Bold', color: C.textPrimary, flex: 1 },
-  pHours:       { backgroundColor: C.primaryLight, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 3, flexShrink: 0 },
-  pHoursText:   { ...type.caption, fontFamily: 'Inter_700Bold', color: C.primaryDark },
-  pMeta:        { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
-  pRegion:      { backgroundColor: C.soft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0 },
-  pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary },
-  pMetaText:    { ...type.meta, color: C.textSecondary },
-  pAddress:     { ...type.small, color: C.textSecondary, marginTop: 6 },
+  listContent:  { paddingTop: space[4], paddingBottom: space[32] },
+  // One panel is drawn in pieces (header, rows), so it is opaque and has no shadow: see-through or raised pieces show their seams.
+  panel:        { backgroundColor: C.card },
+  panelTop:     { borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card },
+  panelBottom:  { borderBottomLeftRadius: radii.card, borderBottomRightRadius: radii.card },
+  panelPad:     { padding: space[16] },
+  panelGap:     { marginTop: space[16] },
+  line:         { height: StyleSheet.hairlineWidth, backgroundColor: withAlpha(C.textPrimary, 0.22), marginHorizontal: space[16] },
+  offer:        { paddingLeft: space[16], paddingRight: space[8], paddingVertical: space[4] },
+  noteTime:     { paddingHorizontal: space[16], paddingTop: space[12] },
+  regionHead:   { paddingHorizontal: space[16], paddingTop: space[12] },
+  regionHeadNone: { paddingBottom: space[16] },
+  regionTitle:  { ...scale.heading, color: C.textPrimary },
+  pRow:         { backgroundColor: C.card },
+  // Rows can land on half pixels, which leaves a 1px gap with the photo in it: overlap the piece above.
+  pJoin:        { marginTop: -StyleSheet.hairlineWidth },
+  pBody:        { padding: space[16] },
+  pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: space[8] },
+  pName:        { ...scale.name, color: C.textPrimary, flex: 1 },
+  pHours:       { ...type.small, lineHeight: 22, fontFamily: 'Inter_600SemiBold', color: C.primaryDark, flexShrink: 0 },
+  pMeta:        { flexDirection: 'row', alignItems: 'center', gap: space[8], marginTop: space[8] },
+  // The padding keeps the old pill's height: this line is part of the tap area that opens the address.
+  pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary, flexShrink: 0, paddingVertical: 2 },
+  pMetaText:    { ...scale.meta, color: C.textSecondary },
+  pAddress:     { ...type.small, color: C.textSecondary, marginTop: space[4] },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
-  pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: 10,
+  pActionsStacked: { flexDirection: 'column' },
+  pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: BTN_PAD, paddingVertical: 8,
                   flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  pCall:        { flex: 1.35, backgroundColor: C.primary },   // the number is longer than "Yol Tarifi" (fits 320dp at ≥ 0.8 scale)
-  pCallText:    { ...type.body, fontFamily: 'Inter_700Bold', color: '#FFFFFF', flexShrink: 1 },
+  pBtnStacked:  { flex: 0, alignSelf: 'stretch' },
+  pCall:        { flex: CALL_SHARE, backgroundColor: C.primary },   // the number is longer than "Yol Tarifi"
+  pCallText:    { ...scale.name, color: '#FFFFFF', flexShrink: 1 },
   // backgroundColor explicit: borderRadius + borderWidth on Android renders opaque otherwise.
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },
-  pDirText:     { ...type.body, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 1 },
-  note:         { marginBottom: 10 },
+  pDirText:     { ...scale.name, color: C.primaryDark, flexShrink: 1 },
+  note:         { ...type.small, color: C.textPrimary },
+  noteUnderHead: { marginTop: space[4] },
+  updated:      { marginBottom: 8 },
   partial:      { flexShrink: 0, marginBottom: 12 },
-  regionHeader: { marginTop: 16, marginBottom: 8 },
-  errorCard:    { backgroundColor: CARD_BG, borderRadius: 20, padding: 20, alignItems: 'center', ...elevation.card },
-  errorIcon:    { width: 56, height: 56, borderRadius: radii.tile, backgroundColor: category.health.bg, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
-  errorTitle:   { ...type.sheetTitle, color: C.textPrimary, textAlign: 'center', marginBottom: 6 },
-  errorBody:    { ...type.body, color: C.textSecondary, textAlign: 'center' },
-  attribution:  { ...type.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
+  errorCard:    { backgroundColor: C.card, borderRadius: radii.card, padding: space[16], alignItems: 'center' },
+  errorIcon:    { marginBottom: space[8] },
+  errorTitle:   { ...scale.heading, color: C.textPrimary, textAlign: 'center', marginBottom: space[8] },
+  errorBody:    { ...scale.body, color: C.textSecondary, textAlign: 'center' },
+  attribution:  { ...scale.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
   regionEmpty:  { marginHorizontal: 0, marginTop: 4 },
   // Same pill as FilterDropdown's trigger; text on primaryLight is primaryDark (contrast).
   chip:         { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 14,
@@ -743,6 +886,6 @@ const r = StyleSheet.create({
   chipTextOn:   { color: C.primaryDark },
   sheetRow:     { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth,
                   borderBottomColor: C.border },
-  sheetRowText: { ...type.body, color: C.textPrimary, flex: 1 },
-  sheetRowTextOn: { fontFamily: 'Inter_700Bold', color: C.primaryDark },
+  sheetRowText: { ...scale.body, color: C.textPrimary, flex: 1 },
+  sheetRowTextOn: { fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
 })

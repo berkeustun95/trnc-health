@@ -199,6 +199,7 @@ const EXPECTED_SCALARS = {
   // Putting it in that map would fail this script's own waitlist and notify-path checks
   // against a perfectly correct app.
   HOME_V2_LIVE:          true,   // live 2026-09-08 — first OTA that reaches users
+  HOME_LAYOUT_LIVE:      true,   // new Home layout
   // The app-wide redesign. Live from runtime 1.3.0 (release/redesign-1, 2026-10-02): the new
   // binaries carry the native side (expo-image, nav-bar theme); 1.2.0 never gets a 1.3.0 update.
   // Visual rollback = this AND flags.js back to false, one commit, OTA on 1.3.0.
@@ -220,7 +221,7 @@ const EXPECTED_SCALARS = {
   // correct app. Same resolution as HOME_V2_LIVE and PROFILE_GATE_LIVE.
   AD_BANNERS_LIVE:       false,
   AD_HOUSE_BANNER_LIVE:  false,
-  DOVEC_PARTNER_LIVE:    false,
+  DOVEC_PARTNER_LIVE:    true,
   WORK_WITH_ADA_ROW_LIVE: false,
   // Ev Hizmetleri partner preview (dev-only). It is dead-coded out of a release bundle by
   // `__DEV__ &&`, so unlike every scalar above it a flip cannot reach a user through the
@@ -311,9 +312,27 @@ const EXPECTED_SCALARS = {
   // Events social (share one event, then Gidiyorum + map layer). ON 2026-12-08 (Berke's go-live prep; production ships with
   // his OTA go on the exact commit). ADA Preview and dev see it through EVENTS_SOCIAL (constants/redesign.js) either way.
   EVENTS_SOCIAL_LIVE:    true,
-  // Canlı Skor follow (star, bell, Takip tab, push routing). Dark until Berke's go after his Preview check; ADA Preview and dev
+  // Events round 2 (search, Ücretsiz, 05:00 date rule). Merged dark: a flip changes a LIVE module for every user.
+  // ADA Preview and dev see it through EVENTS_FIND (constants/redesign.js) either way.
+  EVENTS_FIND_LIVE:      true,
+  // Events organiser (Etkinliklerim, admin settings card). Merged dark. ADA Preview and dev see it through EVENTS_ORGANISER
+  // (constants/redesign.js) either way.
+  EVENTS_ORGANISER_LIVE: false,
+  // Events 1B (Popüler + Yeni eklenenler). Merged dark: a flip adds a row and two reads to a LIVE module. ADA Preview and dev see it
+  // through EVENTS_VIEWS (constants/redesign.js) either way.
+  EVENTS_VIEWS_LIVE:     true,
+  // Events 1C (Şimdi on the Keşfet map: live pins, chip, venue now/next card). Merged dark: a flip adds pins and a chip to a LIVE module.
+  // ADA Preview and dev see it through MAP_NOW (constants/redesign.js) either way.
+  MAP_NOW_LIVE:          true,
+  // Landmark photo at the top of Home: dev + ADA Preview only, through HOME_LANDMARK (constants/redesign.js).
+  HOME_LANDMARK_LIVE:    true,
+  // Check-ins weekly draw screens: dev + ADA Preview only.
+  CHECKIN_DRAW_LIVE:     false,
+  // Check-ins history questions admin tool: dev + ADA Preview only.
+  CHECKIN_QUESTIONS_LIVE: false,
+  // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
-  KTFF_FOLLOW_LIVE:      false,
+  KTFF_FOLLOW_LIVE:      true,
 }
 
 const src = readFileSync(resolve(ROOT, FLAGS_FILE), 'utf8')

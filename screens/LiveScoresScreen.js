@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
+import { registeredPushToken, registeredFollowPushToken } from '../utils/signOut'
 import { KTFF_FOLLOW } from '../constants/redesign'
 import {
   addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, followErrorKind, MAX_TEAMS, MAX_MATCHES,
@@ -17,6 +18,9 @@ import {
 } from '../components/ui'
 import { CARD_BG, PILL_ALPHA } from '../components/ui/ModuleScreen'
 import Button from '../components/ui/Button'
+import Pulse from '../components/ui/Pulse'
+import IconSwap from '../components/ui/IconSwap'
+import { haptic } from '../components/ui/haptics'
 import Snackbar from '../components/Snackbar'
 
 // Canlı Skor: TRNC football only (KTFF Süper Lig + 1. Lig). Reads Supabase tables that a
@@ -76,23 +80,29 @@ function Pill({ label, on, onPress, icon }) {
   )
 }
 
+// Follows also load in (screen open, app back in front): only the control the user just tapped animates.
+// fx = that tap's counter for this control's key, else 0.
+const tapFx = (follow, key) => (follow?.lastTap?.key === key ? follow.lastTap.n : 0)
+
 // The bell on a fixture (and the star on a standings row): its own 44 x 44 button, never part of the row's one reading.
-function FollowBell({ state, label, onPress }) {
+function FollowBell({ state, label, onPress, fx }) {
   const filled = state !== 'none'
   return (
     <TouchableOpacity style={s.bellBtn} onPress={onPress} activeOpacity={press.small} hitSlop={{ top: 0, bottom: 0, left: 8, right: 8 }}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: filled }}>
-      <Ionicons name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
+      <IconSwap still={!fx} name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
       {state === 'team' && <View style={s.badge}><Ionicons name="star" size={11} color={colors.primaryDark} /></View>}
     </TouchableOpacity>
   )
 }
 
-function FollowStar({ on, label, onPress }) {
+function FollowStar({ on, label, onPress, fx }) {
   return (
     <TouchableOpacity style={s.iconBtn} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }}>
-      <Ionicons name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
+      <Pulse trigger={on && fx ? fx : 0}>
+        <IconSwap still={!fx} name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
+      </Pulse>
     </TouchableOpacity>
   )
 }
@@ -105,14 +115,14 @@ const kickedOffAt = (m, tbd) => (tbd || !m.kickoff_at ? null : Date.parse(m.kick
 
 // One team of a fixture row: a tap stars or unstars it (only a team KTFF gave an id). The row keeps its one reading for a
 // screen reader; the follow lives in the row's accessibility actions instead.
-function FixtureSide({ home, name, logo, on, onPress }) {
+function FixtureSide({ home, name, logo, on, onPress, fx }) {
   const inner = (
     <>
       {home && <Text style={[s.teamName, s.nameHome]} numberOfLines={2}>{name || '—'}</Text>}
-      <View>
+      <Pulse trigger={on && fx ? fx : 0}>
         <TeamLogo uri={logo} />
         {on && <View style={[s.logoStar, home ? s.logoStarHome : s.logoStarAway]}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
-      </View>
+      </Pulse>
       {!home && <Text style={s.teamName} numberOfLines={2}>{name || '—'}</Text>}
     </>
   )
@@ -160,19 +170,19 @@ function FixtureRow({ m, lang, follow }) {
     const text = matchOn ? t('lsUnfollowMatchA11y', lang).replace('{match}', match)
       : viaTeam ? t('lsFollowedViaTeam', lang).replace('{team}', viaTeam)
       : t('lsFollowMatchA11y', lang).replace('{match}', match)
-    bell = <FollowBell state={viaTeam ? 'team' : matchOn ? 'match' : 'none'} label={text}
+    bell = <FollowBell state={viaTeam ? 'team' : matchOn ? 'match' : 'none'} label={text} fx={tapFx(follow, `m${m.match_id}`)}
       onPress={() => follow.onBell(m, { matchOn, viaTeam, started: !!kicked && kicked <= Date.now() })} />
   }
   const row = (
     <View style={[s.row, !!bell && s.rowBell]} accessible accessibilityLabel={label}
       accessibilityActions={actions.length ? actions : undefined}
       onAccessibilityAction={actions.length ? e => run[e.nativeEvent.actionName]?.() : undefined}>
-      <FixtureSide home name={home} logo={m.home_logo_url} on={homeOn} onPress={starHome} />
+      <FixtureSide home name={home} logo={m.home_logo_url} on={homeOn} onPress={starHome} fx={tapFx(follow, `t${m.home_team_id}`)} />
       <View style={s.mid}>
         <Text style={played ? s.score : s.vs}>{played ? `${m.home_score} – ${m.away_score}` : 'VS'}</Text>
         {!played && !!time && <Text style={s.kick} numberOfLines={3}>{time}</Text>}
       </View>
-      <FixtureSide name={away} logo={m.away_logo_url} on={awayOn} onPress={starAway} />
+      <FixtureSide name={away} logo={m.away_logo_url} on={awayOn} onPress={starAway} fx={tapFx(follow, `t${m.away_team_id}`)} />
     </View>
   )
   if (!bell) return row
@@ -249,7 +259,7 @@ function StandingRow({ r, lang, wide, legend, follow }) {
   return (
     <View style={s.stFollowRow}>
       <View style={s.stInfo} accessible accessibilityLabel={label}>{info}</View>
-      <FollowStar on={on} onPress={() => follow.onStar(r, team)}
+      <FollowStar on={on} onPress={() => follow.onStar(r, team)} fx={tapFx(follow, `t${r.team_id}`)}
         label={t(on ? 'lsUnfollowTeamA11y' : 'lsFollowTeamA11y', lang).replace('{team}', team)} />
     </View>
   )
@@ -329,7 +339,7 @@ function GuestFollowInvite({ lang, onSignIn }) {
     action={{ label: t('lsFollowGuestCta', lang), onPress: onSignIn, wrap: true }} />
 }
 
-function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, tokenOk, tokenBusy, onFixNotif, onRetryToken, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
+function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, notifCanAsk, tokenOk, tokenBusy, onFixNotif, onRetryToken, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
   const byId = new Map(fx.map(m => [m.match_id, m]))
   const matches = matchIds.map(id => ({ id, m: byId.get(id) || null }))
     .sort((a, b) => (a.m ? 0 : 1) - (b.m ? 0 : 1) || (a.m?.kickoff_at || 'z').localeCompare(b.m?.kickoff_at || 'z'))
@@ -348,7 +358,7 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
         {notifOk === false && (
           <View style={s.offNote}>
             <Text style={s.pushHint}>{t('lsFollowNotifOff', lang)}</Text>
-            <Button variant="outline" title={t('lsFollowOpenSettings', lang)} onPress={onFixNotif} />
+            <Button variant="outline" title={t(notifCanAsk ? 'permNotifTurnOn' : 'lsFollowOpenSettings', lang)} onPress={onFixNotif} />
           </View>
         )}
         {pushOn !== false && notifOk !== false && tokenOk === false && (
@@ -491,6 +501,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const [logos, setLogos] = useState({})
   const [followLoad, setFollowLoad] = useState('loading')   // loading | ok | error
   const [notifOk, setNotifOk] = useState(null)
+  const [notifCanAsk, setNotifCanAsk] = useState(false)   // the phone would still show its question (else the button opens Settings)
   const [tokenOk, setTokenOk] = useState(null)   // this account has a push token on the server (null = not known yet)
   const [tokenBusy, setTokenBusy] = useState(false)
   const hasFollows = useRef(false)
@@ -527,7 +538,10 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
         supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle(),
         supabase.from('ktff_follow_settings').select('push_token').eq('user_id', userId).maybeSingle(),
       ])
-      if (p.data?.push_token || s.data?.push_token) return true
+      // An address counts only when it is this phone's: another phone's would get the match pushes instead. The match-only one
+      // comes first on the server, so an old phone's there is replaced even when the profile's is right.
+      if (s.data?.push_token) { if (s.data.push_token === await registeredFollowPushToken()) return true }
+      else if (p.data?.push_token && p.data.push_token === await registeredPushToken()) return true
       return p.error || s.error ? null : false
     }
     try {
@@ -567,8 +581,9 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       }
       let granted = null
       try {
-        const { status } = await require('expo-notifications').getPermissionsAsync()
-        granted = status === 'granted'
+        const p = await require('expo-notifications').getPermissionsAsync()
+        granted = p.status === 'granted'
+        setNotifCanAsk(!!onAskPush && p.canAskAgain !== false)
       } catch {}
       if (req !== followReq.current) return
       setTeams(tms); setMatchIds(ids); setPushOn(st.data?.push_on !== false); setFollowFx(fx); setLogos(lg)
@@ -602,13 +617,20 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       const { status } = await require('expo-notifications').getPermissionsAsync()
       setNotifOk(status === 'granted')
       if (status === 'granted') syncToken(true)
-      else if (!asked.current) { asked.current = true; onAskPush?.() }
+      else if (!asked.current) { asked.current = true; await askPush() }
     } catch {}
+  }
+  // The answer is for match notifications only (App's askPushAfterFollow); a yes shows here at once.
+  const askPush = async () => {
+    const answer = await onAskPush?.()
+    if (answer === true) { setNotifOk(true); syncToken(true) }
+    else if (answer === null) say(t('lsFollowNoToken', lang))
   }
   const onFixNotif = async () => {
     try {
       const p = await require('expo-notifications').getPermissionsAsync()
-      if (p.status === 'undetermined' && onAskPush) { onAskPush(); return }
+      // Android 13+ says "denied" for a phone that was never asked; only canAskAgain tells whether it still can be.
+      if (p.status !== 'granted' && p.canAskAgain !== false && onAskPush) { await askPush(); return }
     } catch {}
     Linking.openSettings().catch(() => {})
   }
@@ -635,12 +657,15 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     if (err) { setMatchIds(l => (l.includes(id) ? l : [...l, id])); failFollow(err, true) }
   })()
   const askAccount = () => onRequireAccount?.('lsFollowGuestGate', { leagueId, week, tab })
+  const [lastTap, setLastTap] = useState({ key: null, n: 0 })   // the follow control the user just tapped (tapFx)
   const onStar = (r, name) => {
     if (guest) return askAccount()
+    setLastTap(f => ({ key: `t${r.team_id}`, n: f.n + 1 }))
     if (teamIds.has(r.team_id)) { say(fill(t('lsUnfollowedTeamToast', lang), { team: name })); return removeTeam(r.team_id) }
     return guarded(`t${r.team_id}`, async () => {
       const row = { team_id: r.team_id, league_id: r.league_id ?? leagueId, team_name: name }
       setTeams(l => [...l, row])
+      haptic()
       const err = await addTeamFollow(supabase, userId, row)
       if (err) { setTeams(l => l.filter(x => x.team_id !== r.team_id)); return failFollow(err, false) }
       setLogos(o => ({ ...o, [`${row.league_id}-${r.team_id}`]: r }))
@@ -650,6 +675,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   }
   const onBell = (m, { matchOn, viaTeam, started }) => {
     if (guest) return askAccount()
+    setLastTap(f => ({ key: `m${m.match_id}`, n: f.n + 1 }))
     if (matchOn) return removeMatch(m.match_id)
     if (viaTeam) return say(fill(t('lsFollowedViaTeam', lang), { team: viaTeam }))
     return guarded(`m${m.match_id}`, async () => {
@@ -669,7 +695,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     else { pushOnRef.current = v; if (v) syncToken(true) }
     setSwitchBusy(false)
   }
-  const followProps = follow ? { teamIds, matchIds: matchSet, onStar, onBell } : null
+  const followProps = follow ? { teamIds, matchIds: matchSet, onStar, onBell, lastTap } : null
 
   const leagueName = id => {
     const l = leagues.find(x => x.league_id === id)
@@ -692,7 +718,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
             : followLoad === 'error' ? <ErrorState lang={lang} onRetry={() => { setFollowLoad('loading'); loadFollows() }} />
             : followLoad === 'loading' ? <><CardSkeleton /><CardSkeleton /></>
             : <FollowTab lang={lang} teams={teams} logos={logos} fx={followFx} matchIds={matchIds} pushOn={pushOn}
-                switchBusy={switchBusy} notifOk={notifOk} tokenOk={tokenOk} tokenBusy={tokenBusy} onFixNotif={onFixNotif} onRetryToken={onRetryToken} onPush={onPush} onRemoveTeam={id => removeTeam(id)}
+                switchBusy={switchBusy} notifOk={notifOk} notifCanAsk={notifCanAsk} tokenOk={tokenOk} tokenBusy={tokenBusy} onFixNotif={onFixNotif} onRetryToken={onRetryToken} onPush={onPush} onRemoveTeam={id => removeTeam(id)}
                 onRemoveMatch={removeMatch} leagueName={leagueName} />
         ) : shownTab === 'fixtures' ? (
           week == null || weeks.length === 0

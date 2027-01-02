@@ -1,0 +1,223 @@
+{
+  "generator": "scripts/gen-live-labels.mjs",
+  "ink": "#C0384A",
+  "height": 36,
+  "top": 1,
+  "pill": 16,
+  "font": 11,
+  "scales": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "languages": {
+    "English": {
+      "text": "Now",
+      "slug": "english",
+      "width": 39,
+      "files": {
+        "1x": {
+          "file": "now-english.png",
+          "bytes": 1024
+        },
+        "2x": {
+          "file": "now-english@2x.png",
+          "bytes": 2191
+        },
+        "3x": {
+          "file": "now-english@3x.png",
+          "bytes": 3239
+        },
+        "4x": {
+          "file": "now-english@4x.png",
+          "bytes": 4319
+        }
+      }
+    },
+    "Turkish": {
+      "text": "Şimdi",
+      "slug": "turkish",
+      "width": 45,
+      "files": {
+        "1x": {
+          "file": "now-turkish.png",
+          "bytes": 1151
+        },
+        "2x": {
+          "file": "now-turkish@2x.png",
+          "bytes": 2428
+        },
+        "3x": {
+          "file": "now-turkish@3x.png",
+          "bytes": 3768
+        },
+        "4x": {
+          "file": "now-turkish@4x.png",
+          "bytes": 4903
+        }
+      }
+    },
+    "Arabic": {
+      "text": "الآن",
+      "slug": "arabic",
+      "width": 30,
+      "files": {
+        "1x": {
+          "file": "now-arabic.png",
+          "bytes": 972
+        },
+        "2x": {
+          "file": "now-arabic@2x.png",
+          "bytes": 2061
+        },
+        "3x": {
+          "file": "now-arabic@3x.png",
+          "bytes": 3208
+        },
+        "4x": {
+          "file": "now-arabic@4x.png",
+          "bytes": 4240
+        }
+      }
+    },
+    "Russian": {
+      "text": "Сейчас",
+      "slug": "russian",
+      "width": 56,
+      "files": {
+        "1x": {
+          "file": "now-russian.png",
+          "bytes": 1433
+        },
+        "2x": {
+          "file": "now-russian@2x.png",
+          "bytes": 3051
+        },
+        "3x": {
+          "file": "now-russian@3x.png",
+          "bytes": 4562
+        },
+        "4x": {
+          "file": "now-russian@4x.png",
+          "bytes": 5970
+        }
+      }
+    },
+    "Greek": {
+      "text": "Τώρα",
+      "slug": "greek",
+      "width": 44,
+      "files": {
+        "1x": {
+          "file": "now-greek.png",
+          "bytes": 1206
+        },
+        "2x": {
+          "file": "now-greek@2x.png",
+          "bytes": 2477
+        },
+        "3x": {
+          "file": "now-greek@3x.png",
+          "bytes": 3661
+        },
+        "4x": {
+          "file": "now-greek@4x.png",
+          "bytes": 4883
+        }
+      }
+    },
+    "French": {
+      "text": "En cours",
+      "slug": "french",
+      "width": 61,
+      "files": {
+        "1x": {
+          "file": "now-french.png",
+          "bytes": 1332
+        },
+        "2x": {
+          "file": "now-french@2x.png",
+          "bytes": 2772
+        },
+        "3x": {
+          "file": "now-french@3x.png",
+          "bytes": 4147
+        },
+        "4x": {
+          "file": "now-french@4x.png",
+          "bytes": 5407
+        }
+      }
+    },
+    "Spanish": {
+      "text": "Ahora",
+      "slug": "spanish",
+      "width": 47,
+      "files": {
+        "1x": {
+          "file": "now-spanish.png",
+          "bytes": 1158
+        },
+        "2x": {
+          "file": "now-spanish@2x.png",
+          "bytes": 2463
+        },
+        "3x": {
+          "file": "now-spanish@3x.png",
+          "bytes": 3760
+        },
+        "4x": {
+          "file": "now-spanish@4x.png",
+          "bytes": 4927
+        }
+      }
+    },
+    "German": {
+      "text": "Jetzt",
+      "slug": "german",
+      "width": 42,
+      "files": {
+        "1x": {
+          "file": "now-german.png",
+          "bytes": 1141
+        },
+        "2x": {
+          "file": "now-german@2x.png",
+          "bytes": 2300
+        },
+        "3x": {
+          "file": "now-german@3x.png",
+          "bytes": 3164
+        },
+        "4x": {
+          "file": "now-german@4x.png",
+          "bytes": 4317
+        }
+      }
+    },
+    "Persian": {
+      "text": "اکنون",
+      "slug": "persian",
+      "width": 40,
+      "files": {
+        "1x": {
+          "file": "now-persian.png",
+          "bytes": 1156
+        },
+        "2x": {
+          "file": "now-persian@2x.png",
+          "bytes": 2365
+        },
+        "3x": {
+          "file": "now-persian@3x.png",
+          "bytes": 3616
+        },
+        "4x": {
+          "file": "now-persian@4x.png",
+          "bytes": 4841
+        }
+      }
+    }
+  }
+}

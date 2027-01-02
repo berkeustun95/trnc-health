@@ -1,7 +1,9 @@
 import { View, Text, Image, Modal, TouchableOpacity, StyleSheet, Linking } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radius } from '../../constants/theme'
+import { colors, radius, scale } from '../../constants/theme'
 import { t } from '../../constants/i18n'
+import { headingFace } from '../../utils/headingFace'
+import { nightWeatherIcon } from './redesign/weatherChip'
 import { uvLevel, weatherIcon, weatherLabelKey } from '../../utils/facilityUtils'
 
 // Everything the V1 weather card showed when expanded, moved behind the hero's
@@ -24,13 +26,14 @@ export default function WeatherSheet({ visible, weatherData, lang, locale, onClo
   const daily = weatherData?.daily
   const uv = cur ? uvLevel(cur.uv_index) : null
   const days = (daily?.time ?? []).slice(0, 4)
+  const nightIcon = nightWeatherIcon(weatherData)
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={onClose}>
         <View style={s.sheet} onStartShouldSetResponder={() => true}>
           <View style={s.header}>
-            <Text style={s.title}>{t('homeWeatherTitle', lang)}</Text>
+            <Text style={[s.title, scale.heading, headingFace(lang)]}>{t('homeWeatherTitle', lang)}</Text>
             <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} >
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -50,7 +53,9 @@ export default function WeatherSheet({ visible, weatherData, lang, locale, onClo
           ) : (
             <>
               <View style={s.nowRow}>
-                <Text style={s.nowEmoji}>{weatherIcon(cur.symbol)}</Text>
+                {nightIcon
+                  ? <Ionicons name={nightIcon} size={26} color={colors.primaryDark} />
+                  : <Text style={s.nowEmoji}>{weatherIcon(cur.symbol)}</Text>}
                 <Text style={s.nowTemp}>{Math.round(cur.temperature_2m)}°C</Text>
                 <Text style={s.nowDesc} numberOfLines={1}>{t(weatherLabelKey(cur.symbol), lang)}</Text>
                 <View style={{ flex: 1 }} />
@@ -116,8 +121,8 @@ const s = StyleSheet.create({
   backdrop:   { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet:      { backgroundColor: colors.cardBg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, paddingBottom: 34 },
   photo:      { width: '100%', height: 132, borderRadius: radius.lg, marginBottom: 16, backgroundColor: colors.border },
-  header:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-  title:      { fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
+  header:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16 },
+  title:      { flexShrink: 1, fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   empty:      { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center', paddingVertical: 24 },
   nowRow:     { flexDirection: 'row', alignItems: 'center', gap: 8 },
   nowEmoji:   { fontSize: 26 },

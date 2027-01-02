@@ -218,13 +218,13 @@ export function bundle(claimed: Candidate[], fixtures: Map<number, FixtureRow>):
 
 // ── who can be reached, and with which token (20261283) ─────────────────────────────────────────────────────────
 // A follower is reachable with profiles.push_token OR their own ktff_follow_settings.push_token (the match-only token of a person who said
-// "Şimdi değil" to notifications). The profile token wins when both exist; an empty string is no token. Language: profile first, then the
+// "Şimdi değil" to notifications). The match-only token wins when both exist: it is the phone that asked for match pushes, and every signed-in launch with a follow saves it again; an empty string is no token. Language: profile first, then the
 // settings language, else null (messages.ts picks its fallback). Duty, Friday, event reminders and admin push never see the settings token.
 export interface ProfileReach { push_token: string | null; preferred_language: string | null }
 export interface SettingsReach { push_token: string | null; push_lang: string | null }
 export function reachOf(profile: ProfileReach | undefined, settings: SettingsReach | undefined): { token: string | null; lang: string | null } {
   return {
-    token: profile?.push_token || settings?.push_token || null,
+    token: settings?.push_token || profile?.push_token || null,
     lang: profile?.preferred_language || settings?.push_lang || null,
   }
 }
@@ -240,6 +240,17 @@ export function firstSendPerToken(items: { token: string; kind: 'reminder' | 're
     for (const k of keys) seen.add(k)
     return keep
   })
+}
+
+// ── customer and admin accounts only (Berke, 2026-12-15) ────────────────────────────────────────────────────────
+// Someone who followed as a customer and later became a partner account cannot open Canlı Skor to unfollow, so the sender skips them: no push,
+// no claim, no no-token marker, no correction. An unknown or missing role is skipped too. Same rule in the app: canGetMatchPush, utils/ktffFollow.js.
+export const MATCH_PUSH_ROLES = ['customer', 'admin']
+export const canGetMatchPush = (role: string | null | undefined): boolean => role != null && MATCH_PUSH_ROLES.includes(role)
+interface FollowRows { teamFollows: TeamFollow[]; matchFollows: MatchFollow[]; ledger: LedgerRow[] }
+export function skipOtherRoles(rows: FollowRows, roles: Map<string, string | null>): FollowRows {
+  const ok = (r: { user_id: string }) => canGetMatchPush(roles.get(r.user_id))
+  return { teamFollows: rows.teamFollows.filter(ok), matchFollows: rows.matchFollows.filter(ok), ledger: rows.ledger.filter(ok) }
 }
 
 // ── people with no push token (20261283) ────────────────────────────────────────────────────────────────────────

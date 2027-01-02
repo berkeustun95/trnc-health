@@ -216,6 +216,8 @@ export function headroom(str, px, box, maxLines) {
 // ═══ THE CHECK ══════════════════════════════════════════════════════════════
 import { HOME_MODULES, GRID_COLUMNS, GRID_LABEL_HEIGHT, HIDDEN_TILES, tileLabel, GRID_LABEL_FIT, TILE_LABEL_PX, LABEL_MIN_PX,
   LABEL_FLOOR_EXCEPTIONS } from '../constants/homeModules.js'
+import { canBeThirdTile, thirdTileLabelKey, THIRD_TILE_FIT, TRIO_NARROW_BELOW } from '../constants/homeFavourites.js'
+import { matchStatus } from '../utils/matchTileText.js'
 import { HOTEL_ACTIONS, HOTEL_BOOK } from '../constants/hotels.js'
 import { t, LANG_CODES } from '../constants/i18n.js'
 
@@ -453,7 +455,7 @@ const SHEET_WIDTHS = [...new Set([320, 350, 360, 393, 430, NARROW_W])].filter(Bo
     ['per-label size', /const px = \(mod && SLOT_LABEL_FIT\[lang\]\?\.\[mod\.id\]\) \|\| SLOT_LABEL_PX/],
     ['font-scale cap', /const cap = labelCap\(useWindowDimensions\(\)\.width\)/],
     ['label style',    /\{ fontSize: px, height: Math\.ceil\(SLOT_LINE_H \* 2 \* cap\) \}/],
-    ['maxFontSizeMultiplier', /numberOfLines=\{2\}\s*maxFontSizeMultiplier=\{cap\}/],
+    ['maxFontSizeMultiplier', /numberOfLines=\{large \? 3 : 2\}\s*maxFontSizeMultiplier=\{cap\}/],
   ]) if (!re.test(sheetSrc)) sErr.push(`sheet: SlotBox ${what} changed — update the slot model in check-tile-labels.mjs`)
   const { SLOT_LABEL_PX, SLOT_LABEL_MIN_PX, SLOT_LABEL_FIT } = await import('../constants/homeFavourites.js')
   if (!(SLOT_LABEL_PX > 0) || !(SLOT_LABEL_MIN_PX > 0) || SLOT_LABEL_MIN_PX > SLOT_LABEL_PX) sErr.push('sheet: SLOT_LABEL_PX / SLOT_LABEL_MIN_PX unreadable or inverted')
@@ -782,6 +784,185 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
       if (!(expected[L]?.[id]?.size < LABEL_MIN_PX)) problems.push(`LABEL_FLOOR_EXCEPTIONS ${L}:${id} is no longer needed — remove it`)
     }
     console.log(`  tile label sizes (Home + Düzenle list, GATE): ${shrunk.length} label(s) below ${TILE_LABEL_PX}pt, each needed — ${shrunk.join(', ') || 'none'}`)
+  }
+}
+
+// ─── New Home layout (HOME_LAYOUT): the city line, and the tab bar narrowed beside the Oli bubble ───
+{
+  const CITY = 'components/home/redesign/CityLine.js', BAR = 'components/ui/FloatingTabBar.js'
+  const n = {
+    gap: constNum(CITY, 'CITY_GAP'), btnPad: constNum(CITY, 'CITY_BTN_PAD'), wxPad: constNum(CITY, 'CITY_WX_PAD'),
+    wxIcon: constNum(CITY, 'CITY_WX_ICON'), wxGap: constNum(CITY, 'CITY_WX_GAP'), cap: constNum(CITY, 'CITY_CAP'),
+    inset: constNum(PANELS, 'PAGE_INSET'), side: constNum(BAR, 'TAB_BAR_SIDE'), edge: constNum(BAR, 'OLI_BUBBLE_EDGE'),
+    bubble: constNum(BAR, 'OLI_BUBBLE_SIZE'), bubbleGap: constNum(BAR, 'OLI_BUBBLE_GAP'), tightBelow: constNum(BAR, 'TIGHT_BAR_BELOW'),
+    barPad: num(BAR, 'bar', 'paddingHorizontal'), tightPad: num(BAR, 'barTight', 'paddingHorizontal'),
+    tabMin: num(BAR, 'tab', 'minWidth'), tabPad: num(BAR, 'tab', 'paddingHorizontal'), tabGap: num(BAR, 'tab', 'gap'),
+    activePad: num(BAR, 'tabActive', 'paddingHorizontal'), tightActivePad: num(BAR, 'tabActiveTight', 'paddingHorizontal'),
+    besideActivePad: num(BAR, 'tabActiveBeside', 'paddingHorizontal'),
+    tightTab: num(BAR, 'tabTight', 'width'),
+  }
+  const bad = Object.values(n).filter(x => x.err)
+  if (bad.length) problems.push(...bad.map(x => `home layout: ${x.err}`))
+  else {
+    const v = Object.fromEntries(Object.entries(n).map(([k, x]) => [k, x.v]))
+    // The default bar is shared with Explore, Profile and the admin bar: it must not move.
+    const bar = read(BAR)
+    for (const [what, got, want] of [['bar paddingHorizontal', v.barPad, 8], ['tab minWidth', v.tabMin, 52], ['tab paddingHorizontal', v.tabPad, 14], ['active paddingHorizontal', v.activePad, 16], ['side inset', v.side, 24]])
+      if (got !== want) problems.push(`tab bar default changed: ${what} is ${got}, expected ${want}`)
+    if (!/besideBubble = false/.test(bar) || !/const tight = besideBubble && width < TIGHT_BAR_BELOW/.test(bar) || !/besideBubble && s\.barBeside/.test(bar) || !/besideBubble && active && s\.tabActiveBeside/.test(bar))
+      problems.push('tab bar default changed: the narrow styles must apply only with besideBubble')
+
+    const faces = {}
+    const use = w => { advance = faces[w] ??= loadFont(FONTS[w]) }
+    const textW = (str, px, maxW, where) => {
+      use(600); checked++
+      const { lines, midWord } = wrap(str, px, maxW)
+      if (midWord) problems.push(`${where}: ${JSON.stringify(str)} BREAKS MID-WORD in ${maxW.toFixed(1)}pt at ${px.toFixed(1)}px`)
+      else if (lines.length > 2) problems.push(`${where}: ${JSON.stringify(str)} needs ${lines.length} lines, has 2 (${maxW.toFixed(1)}pt)`)
+    }
+    if (!/place:\s*\{[^}]*flexWrap: 'wrap'/.test(read(CITY))) problems.push('home layout: the city column must wrap, or the button squeezes the city name at 320dp')
+    const tabs = [...read('App.js').matchAll(/\{\s*key:\s*'(\w+)',\s*iconOff:/g)].length
+    if (tabs !== 3) problems.push(`home layout: expected 3 tabs in App.js, found ${tabs}`)
+    // Text growth of the active label: capped only if the label itself carries the besideBubble cap.
+    const barCap = parseFloat(/<Text style=\{s\.label\}[^>]*maxFontSizeMultiplier=\{besideBubble \? ([\d.]+) : undefined\}/.exec(bar)?.[1]) || Infinity
+    if (barCap < 1.1) problems.push(`home layout: the tab label cap ${barCap} is below 1.1`)
+    for (const W of SHEET_WIDTHS) for (const S of [1.0, 1.3]) for (const L of Object.keys(LANG_CODES)) {
+      const at = `home layout ${L} ${W}dp x${S}`
+      const c = Math.min(S, v.cap), box = W - 2 * v.inset
+      use(600)
+      const temp = Math.max(...['-10°', '40°'].map(x => width(x, 15 * c)))
+      const wx = Math.max(44, 2 * v.wxPad + v.wxIcon + v.wxGap + temp)
+      for (const region of ['Nicosia', 'Kyrenia', 'Famagusta', 'Morphou', 'Iskele', 'Lefke', 'Karpaz']) {
+        // The button wraps under the name when needed, so each has the whole column left of the temperature.
+        textW(t(`homeIn${region}`, L), 15 * c, box - wx - v.gap, `${at} city:homeIn${region}`)
+        textW(t(`blDistrict${region}`, L), 15 * c, box - wx - v.gap, `${at} city:blDistrict${region}`)
+        textW(t('homeTurnOnLocation', L), 13 * c, box - wx - v.gap - 2 * v.btnPad, `${at} city:button`)
+      }
+      // The active label on the narrowed bar is one line (Home is the only tab that narrows it).
+      const tight = W < v.tightBelow
+      const inner = W - v.side - (v.edge + v.bubble + v.bubbleGap) - 2 * (tight ? v.tightPad : v.barPad)
+      const other = tight ? v.tightTab : Math.max(v.tabMin, 22 + 2 * v.tabPad)
+      const room = inner - (tabs - 1) * other - 2 * (tight ? v.tightActivePad : v.besideActivePad) - 22 - v.tabGap
+      use(600); checked++
+      const need = width(t('tabHome', L), 13 * Math.min(S, barCap))
+      if (need > room) problems.push(`${at} tab bar: active label ${JSON.stringify(t('tabHome', L))} needs ${need.toFixed(1)}pt, has ${room.toFixed(1)}`)
+    }
+  }
+}
+
+// ─── The landmark name on Home's logo row: it may end in "…", but never below a readable minimum, and never pushes the bell ───
+{
+  const HERO = 'components/home/redesign/RedesignHero.js', ROW = 'components/home/redesign/HomeTopRow.js'
+  const n = { inset: constNum(PANELS, 'PAGE_INSET'), disc: constNum(ROW, 'DISC'), gap: constNum(ROW, 'ROW_GAP'), btnGap: num(ROW, 'actions', 'gap'),
+    tap: constNum('constants/theme.js', 'TAP'), cap: constNum(HERO, 'CHIP_CAP'), capNarrow: constNum(HERO, 'CHIP_CAP_NARROW'),
+    pad: constNum(HERO, 'CHIP_PAD'), chipGap: constNum(HERO, 'CHIP_GAP'), icon: constNum(HERO, 'INFO_ICON') }
+  const bad = Object.values(n).filter(x => x.err)
+  if (bad.length) problems.push(...bad.map(x => `landmark name: ${x.err}`))
+  else {
+    const v = Object.fromEntries(Object.entries(n).map(([k, x]) => [k, x.v]))
+    const names = [...read('constants/homeHero.js').matchAll(/^\s+landmark: '([^']+)'/gm)].map(m => m[1])
+    if (names.length !== 5) problems.push(`landmark name: expected 5 names in constants/homeHero.js, found ${names.length}`)
+    if (!/chip:\s*\{[^}]*flexShrink: 1/.test(read('components/home/redesign/HomeLandmark.js'))) problems.push('landmark name: the chip must shrink, or it pushes the bell off the row')
+    advance = loadFont(FONTS[600])
+    const cut = []
+    for (const W of SHEET_WIDTHS) for (const S of [1.0, 1.3]) for (const name of names) {
+      const c = Math.min(S, W < 350 ? v.capNarrow : v.cap)
+      const room = W - 2 * v.inset - v.disc - 2 * v.gap - 2 * v.tap - v.btnGap - 2 * v.pad - v.chipGap - v.icon
+      const need = width(name, 12 * c); checked++
+      if (need > room) cut.push(`${name} ${W}dp x${S} (${need.toFixed(0)}/${room.toFixed(0)}pt)`)
+      if (room < 0.75 * need) problems.push(`landmark name ${W}dp x${S}: ${JSON.stringify(name)} keeps only ${room.toFixed(0)} of ${need.toFixed(0)}pt`)
+    }
+    console.log(`  landmark name on the logo row: cut with "…" at ${cut.join(', ') || 'no size'}`)
+  }
+}
+
+// ═══ THE THREE-TILE ROW (HOME_LAYOUT): titles, numbers, match status, and the sheet's three boxes ═══
+{
+  const W_SRC = 'components/home/redesign/Widgets.js', T_SRC = 'components/home/redesign/ThirdTile.js', S_SRC = 'components/home/FavouritesEditSheet.js'
+  const names = ['TRIO_GROW_FROM', 'TRIO_GAP', 'TRIO_GAP_NARROW', 'TRIO_PAD', 'TRIO_PAD_NARROW', 'TRIO_TITLE',
+    'TRIO_TITLE_NARROW', 'TRIO_LINE', 'TRIO_LINE_NARROW', 'TRIO_NUMBERS', 'TRIO_NUMBERS_NARROW', 'TRIO_NUMBERS_LINE', 'TRIO_ALERT', 'TRIO_ALERT_NARROW', 'TRIO_H_ALERT', 'TILE_FONT_CAP', 'TILE_H']
+  const cn = (src, name) => parseFloat((new RegExp(`export const ${name} = ([\\d.]+)`).exec(src) || [])[1])
+  const K = { TRIO_NARROW_BELOW, ...Object.fromEntries(names.map(n => [n, cn(read(W_SRC), n)])) }
+  const sheetPx = cn(read(S_SRC), 'TOP_LABEL_PX')
+  const shrink = cn(read(T_SRC), 'STATUS_SHRINK')
+  const unread = [...Object.entries({ ...K, sheetPx, matchLine: cn(read(T_SRC), 'MATCH_LINE'), shrink: cn(read(T_SRC), 'STATUS_SHRINK') })].filter(([, v]) => !(v > 0)).map(([k]) => k)
+  if (unread.length) problems.push(`three tiles: could not read ${unread.join(', ')}`)
+  else {
+    const faces = {}
+    const use = w => { advance = faces[w] ??= loadFont(FONTS[w]) }
+    const metrics = W => {
+      const n = W < K.TRIO_NARROW_BELOW, pick = k => (n ? K[`${k}_NARROW`] : K[k])
+      const pad = pick('TRIO_PAD')
+      return { pad, title: pick('TRIO_TITLE'), line: pick('TRIO_LINE'), numbers: pick('TRIO_NUMBERS'), alert: pick('TRIO_ALERT'), cap: W < K.TRIO_GROW_FROM ? 1.0 : K.TILE_FONT_CAP,
+        box: (W - 2 * G.insetR - 2 * pick('TRIO_GAP')) / 3 - 2 * pad }
+    }
+    const sheetBox = W => (W - 2 * G.insetR - 2 * 8) / 3 - 2 * 6 - 3   // gap 8, padding 6, border 1.5
+    const sheetCap = W => (W < 360 ? 1.0 : 1.15)
+    const room = H => H - 40 - 1 - 8   // under the badge row, above the band's bottom padding
+    const SCALE = [1.0, 1.3]
+    // Android lays text out up to ~3dp wider than the advance sum (constants/theme.js, ellipsizeSlack), seen on the
+    // phone 2026-12-30 as "Reside-ncias" at 320.
+    const DEVICE_SLACK = 3
+    const whole = (str, px, box, max) => { checked++; const r = wrap(str, px, box - DEVICE_SLACK); return !r.midWord && r.lines.length <= max ? r.lines.length : 0 }
+    const tileFits = (str, size, extra = () => 0, widths = SHEET_WIDTHS) => widths.every(W => SCALE.every(S => {
+      const m = metrics(W), c = Math.min(S, m.cap)
+      const n = whole(str, Math.min(size, m.title) * c, m.box, 3)
+      return n > 0 && n * m.line * c + extra(c) <= room(K.TILE_H) + 0.01
+    }))
+    const sheetFits = (str, size, widths = SHEET_WIDTHS) => widths.every(W => SCALE.every(S =>
+      whole(str, Math.min(size, sheetPx) * Math.min(S, sheetCap(W)), sheetBox(W), 3) > 0))
+    const one = (w, str, px, where, shrink = 1) => {
+      use(w)
+      for (const W of SHEET_WIDTHS) for (const S of SCALE) {
+        const m = metrics(W), need = width(str, (px ?? m.numbers) * Math.min(S, m.cap)) * shrink
+        checked++
+        if (need > m.box) problems.push(`three tiles ${where} ${W}dp x${S}: ${JSON.stringify(str)} needs ${need.toFixed(1)}pt, has ${m.box.toFixed(1)}`)
+      }
+    }
+    one(700, '112 · 155 · 199', null, 'emergency numbers')
+    const expected = { narrow: {}, wide: {} }
+    const BANDS = { narrow: SHEET_WIDTHS.filter(w => w < K.TRIO_NARROW_BELOW), wide: SHEET_WIDTHS.filter(w => w >= K.TRIO_NARROW_BELOW) }
+    if (!BANDS.narrow.length || !BANDS.wide.length) problems.push('three tiles: no width measured under or over the narrow limit')
+    for (const L of Object.keys(LANG_CODES)) {
+      use(600)
+      if (!tileFits(t('stripDutyTitle', L), 99)) problems.push(`three tiles ${L}: duty title ${JSON.stringify(t('stripDutyTitle', L))} does not fit`)
+      if (!tileFits(t('menuEmergency', L), 99, c => K.TRIO_NUMBERS_LINE * c)) problems.push(`three tiles ${L}: emergency title ${JSON.stringify(t('menuEmergency', L))} does not fit above the numbers`)
+      for (const k of ['hrDutyTileAlertPartial', 'hrDutyTileAlertDown']) for (const W of SHEET_WIDTHS) for (const S of SCALE) {
+        const m = metrics(W), c = Math.min(S, m.cap)
+        const n = whole(t(k, L), m.alert * c, m.box, 3), titleLines = wrap(t('stripDutyTitle', L), m.title * c, m.box).lines.length
+        if (!n) problems.push(`three tiles ${L} ${W}dp x${S}: duty alert ${JSON.stringify(t(k, L))} does not fit 3 lines`)
+        else if ((titleLines * m.line + n * 16) * c > room(K.TRIO_H_ALERT) + 0.01) problems.push(`three tiles ${L} ${W}dp x${S}: duty title + ${k} is ${((titleLines * m.line + n * 16) * c).toFixed(1)}pt tall, has ${room(K.TRIO_H_ALERT)}`)
+      }
+      // The EXTRA tiles (homeGroups.js: liveScores, the default, among them) are not HOME_MODULES entries; read from source.
+      const extra = [...read('constants/homeGroups.js').split('const EXTRA = {')[1].split('\n}')[0]
+        .matchAll(/id: '(\w+)',[^}]*?labelKey: '(\w+)'/g)].map(([, id, labelKey]) => ({ id, labelKey }))
+      if (!extra.some(x => x.id === 'liveScores')) problems.push('three tiles: could not read the EXTRA tiles from homeGroups.js')
+      for (const m of [...HOME_MODULES, ...extra].filter(x => canBeThirdTile(x.id) && x.id !== 'more')) {
+        const str = t(thirdTileLabelKey(m, L), L)
+        for (const [band, widths] of Object.entries(BANDS)) {
+          let size = K.TRIO_TITLE
+          while (size >= LABEL_MIN_PX && !(tileFits(str, size, undefined, widths) && sheetFits(str, size, widths))) size -= 0.5
+          if (size < LABEL_MIN_PX) problems.push(`three tiles ${L} ${m.id}: ${JSON.stringify(str)} fits no size from ${LABEL_MIN_PX}`)
+          else if (size < K.TRIO_TITLE) (expected[band][L] ??= {})[m.id] = size
+        }
+      }
+      for (const [id, key] of [['duty', 'hrTileDuty'], ['emergency', 'menuEmergency']]) {   // homeGroups.js / homeModules.js labelKeys
+        const str = t(key, L)
+        if (!sheetFits(str, sheetPx)) problems.push(`three tiles ${L}: the sheet's ${id} box ${JSON.stringify(str)} does not fit`)
+      }
+      const at = Date.UTC(2026, 11, 1, 9), day = n => new Date(at + n * 864e5).toISOString().slice(0, 10)
+      const now = new Date(at)
+      const say = [
+        ...[59, 23 * 60 + 58, 6 * 1440 + 22 * 60, 30 * 1440].map(min => ({ state: 'countdown', kickoffAt: at + min * 60000 })),
+        { state: 'started' }, { state: 'final' }, { state: 'live', minute: '90+4' },
+        ...[0, 1, 2, 3, 4, 5, 6].map(n => ({ state: 'day', day: day(n) })),
+        ...['final', 'waiting'].flatMap(state => Array.from({ length: 12 }, (_, i) => ({ state, showDate: true, day: `2026-${String(i + 1).padStart(2, '0')}-28` }))),
+      ].map(x => matchStatus(x, L, now))
+      if (say.some(x => !x || /[{}]/.test(x))) problems.push(`three tiles ${L}: an empty or unfilled match status in ${JSON.stringify(say)}`)
+      for (const str of new Set(say)) one(700, str, 11, `${L} match status`, shrink)
+    }
+    const norm = o => JSON.stringify(Object.keys(LANG_CODES).map(L => [L, Object.entries(o[L] ?? {}).sort()]))
+    if (['narrow', 'wide'].some(b => norm(THIRD_TILE_FIT[b]) !== norm(expected[b]))) problems.push(`THIRD_TILE_FIT (constants/homeFavourites.js) must be ${JSON.stringify(expected)}`)
   }
 }
 

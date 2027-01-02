@@ -7,6 +7,7 @@ import { monthNames } from './months.js'
 // Logo height in dp per screen (components/dovec/DovecLogo.js); tune on device. The bundled files are 3x the largest one.
 export const DOVEC_LOGO_HEIGHT_LIST = 44
 export const DOVEC_LOGO_HEIGHT_DETAIL = 48
+export const DOVEC_LOGO_HEIGHT_ENTRY = 20   // Emlak's entry row: the wordmark in place of an icon, beside a two-line title
 
 export const DOVEC_CONSENT_VERSION = 'dovec-consent-2026-11-23'
 export const DOVEC_MESSAGE_MAX = 2000

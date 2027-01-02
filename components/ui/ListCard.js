@@ -13,7 +13,7 @@ import { CARD_BG } from './ModuleScreen'
 // are equal cards, distance sort only). Partner cards may pass `accent` (their agreed accent
 // border) — they keep their own order and brand; this card never reorders anything.
 //
-//   leading:  { icon, category } | { uri } | { source }   (photo thumb 64pt, or category icon)
+//   leading:  { icon | mod, category } | { uri } | { source }   (photo thumb 64pt, or category icon)
 //   meta:     [{ icon, text, tone? }]  small facts (distance, hours, district); tone 'ok'|'warn'
 //   badge:    short text chip top-right (e.g. "Açık", "Nöbetçi")
 //   actions:  ContactBar actions (call / directions / whatsapp / web)
@@ -24,7 +24,7 @@ export default function ListCard({
   const onPhoto = useOnPhoto()   // on a module photo: 93% white (text stays ≥ 5.1:1)
   const lead = leading?.uri || leading?.source
     ? <RemoteImage source={leading.source || { uri: leading.uri }} style={s.thumb} resizeMode="cover" accessibilityIgnoresInvertColors />
-    : leading?.icon ? <CategoryIcon icon={leading.icon} category={leading.category} size={48} /> : null
+    : leading?.icon || leading?.mod ? <CategoryIcon icon={leading.icon} mod={leading.mod} category={leading.category} size={48} /> : null
   const head = (
     <View style={s.head}>
       {lead}

@@ -182,7 +182,9 @@ const crossLeague = async d => {
     ALTER TABLE public.ktff_fixtures ENABLE TRIGGER set_ktff_scored_at;
     DELETE FROM public.ktff_team_follows WHERE user_id = '${U2}'; UPDATE public.ktff_team_follows SET created_at = ${local('2026-12-14 10:00')};`)
   out.push(await due('2026-12-14 18:00'))                      // U1 (league 1) vs a league-2 result of a two-league id
-  await d.exec(`INSERT INTO public.ktff_team_follows (user_id, team_id, league_id, created_at) VALUES ('${U2}', 1, 2, ${local('2026-12-14 10:00')})`)
+  // the guard stamps now() on INSERT, so the instant is set by UPDATE
+  await d.exec(`INSERT INTO public.ktff_team_follows (user_id, team_id, league_id) VALUES ('${U2}', 1, 2);
+    UPDATE public.ktff_team_follows SET created_at = ${local('2026-12-14 10:00')} WHERE user_id = '${U2}'`)
   out.push(await due('2026-12-14 18:00'))
   await d.exec(`DELETE FROM public.ktff_team_follows; DELETE FROM public.ktff_fixtures WHERE match_id IN (40, 41); DELETE FROM public.ktff_standings WHERE league_id = 2;`)
   return out

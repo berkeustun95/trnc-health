@@ -35,6 +35,8 @@ jobs:
           node scripts/check-dispatcher-actor.mjs
       - name: sync-novest caller gate (offline guard)
         run: node scripts/check-sync-novest-auth.mjs
+      - name: sync-novest feed read and writes (offline guard)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-sync-novest-feed.mjs
       - name: push functions caller gate (offline guard)
         run: node scripts/check-push-fn-auth.mjs
 
@@ -59,13 +61,20 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          files=$(ls scripts/test-*-sql.mjs | awk -v s="$SHARD" '(NR-1)%8==s-1')
+          # Split by measured time (scripts/sql-test-timings.json), not by name: see scripts/sql-shard.mjs.
+          node scripts/sql-shard.mjs --check 8
+          files=$(node scripts/sql-shard.mjs "$SHARD" 8)
           [ -n "$files" ] || { echo "no SQL tests in shard $SHARD"; exit 1; }
           failed=""
+          times=""
           for f in $files; do
             echo "::group::$f"
+            t0=$(date +%s)
             if node "$f"; then echo "PASS $f"; else echo "FAIL $f"; failed="$failed $f"; fi
+            times="$times\n$(( $(date +%s) - t0 ))s $f"
             echo "::endgroup::"
           done
           echo "shard $SHARD ran $(echo $files | wc -w) test files"
+          echo "seconds per file (slowest first):"
+          printf "$times\n" | sort -rn
           if [ -n "$failed" ]; then echo "FAILED:"; for f in $failed; do echo "  $f"; done; exit 1; fi

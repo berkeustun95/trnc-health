@@ -101,3 +101,64 @@ export const build = async (upTo) => {
   if (upTo >= 5) { const r = await run(db, read(E).replace(/^NOTIFY pgrst.*$/m, '')); if (!r.ok) throw new Error('E: ' + r.msg) }
   return db
 }
+
+// ─── 20261297 (Data jobs alert delivery): what its test and previewer add on top of build(5) ────────────────────────────────
+// build(1..5) is untouched. This adds the live_score_editors table as 20261070 made it (one marked account, the everyday account =
+// CUST), small stand-ins for the three functions the file must leave alone (dovec_health_watchdog, marketplace_photo_review_reminder
+// is already the REAL body from build(), notify_admins has two overloads here so "all overloads" is exercised), and the grace start
+// of every job moved to the past so a "stale" job can be made on purpose with a fixture clock.
+export const MARKED = CUST
+export const TOKEN_ADMIN = 'ExponentPushToken[aaa]'
+export const TOKEN_CUST = 'ExponentPushToken[ccc]'
+export const ALERT_EXTRA = `
+CREATE TABLE public.live_score_editors (
+  user_id   uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  added_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT live_score_editors_pkey PRIMARY KEY (user_id)
+);
+ALTER TABLE public.live_score_editors ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.live_score_editors FROM anon, authenticated;
+GRANT SELECT ON TABLE public.live_score_editors TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.live_score_editors TO service_role;
+CREATE POLICY live_score_editors_select_own ON public.live_score_editors FOR SELECT TO authenticated USING (user_id = auth.uid());
+INSERT INTO public.live_score_editors (user_id, added_at) VALUES ('${MARKED}', '2026-11-01 10:00:00+00');
+CREATE FUNCTION public.dovec_health_watchdog(p_now timestamptz DEFAULT now()) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN RETURN 0; END; $f$;
+REVOKE ALL ON FUNCTION public.dovec_health_watchdog(timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+CREATE FUNCTION public.notify_admins(p_kind text, p_ref_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN NULL; END; $f$;
+CREATE FUNCTION public.notify_admins(p_kind text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN NULL; END; $f$;
+UPDATE public.data_jobs SET records_expected_from = '2020-01-01 00:00:00+00';
+`
+export const buildAlert = async () => {
+  const db = await build(5)
+  await db.exec(ALERT_EXTRA)
+  return db
+}
+
+// The same chain with every later Data jobs migration production has (20261228 the KTFF job, 20261273 freshness, 20261274 KTFF codes,
+// 20261276 event jobs, 20261275 follow (it rolled back once on the cron coverage check, so 20261276 goes first), 20261283 follow no-token), applied on the stand-ins their own tests use: vault, a pg_net with the
+// timeout argument, a minimal events / facilities / event_* set (20261261 itself is not applied: its ledger row is recorded and the two
+// event cron jobs exist), delete_own_account. Used by `node scripts/test-data-jobs-alert-delivery-sql.mjs --later`.
+export const buildAlertLater = async () => {
+  const db = await buildAlert()
+  await db.exec(`
+CREATE SCHEMA vault; CREATE TABLE vault.secrets (id serial PRIMARY KEY, name text UNIQUE, secret text);
+CREATE VIEW vault.decrypted_secrets AS SELECT id, name, secret AS decrypted_secret FROM vault.secrets;
+INSERT INTO vault.secrets (name, secret) VALUES ('novest_sync_key', 'x'), ('ktff_sync_key', 'x');
+DROP FUNCTION net.http_post(text, jsonb, jsonb);
+CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds int DEFAULT 5000) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO net.calls (url, body) VALUES (url, body) RETURNING id $$;
+INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261261_event_going.sql', 'x');
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS is_anonymous boolean NOT NULL DEFAULT false;
+CREATE TABLE public.events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), title text, status text, starts_at timestamptz, ends_at timestamptz, event_date date, event_end_date date, deleted_at timestamptz);
+CREATE TABLE public.facilities (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), provider_id uuid);
+CREATE TABLE public.event_going (event_id uuid, user_id uuid); CREATE TABLE public.event_reminder_sends (event_id uuid, user_id uuid);
+CREATE TABLE public.event_reminder_runs (id bigserial PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz, outcome text NOT NULL DEFAULT 'running');
+CREATE FUNCTION public.event_listed_until(e public.events) RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT e.ends_at $$;
+INSERT INTO cron.job (jobname, schedule, command) VALUES ('event-reminders', '*/10 * * * *', 'SELECT 1'), ('purge-event-going', '17 3 * * *', 'SELECT 1');
+CREATE FUNCTION public.delete_own_account() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$ BEGIN DELETE FROM public.profiles WHERE id = auth.uid(); DELETE FROM auth.users WHERE id = auth.uid(); END $$;`)
+  for (const f of ['20261228_live_scores_ktff.sql', '20261273_ktff_freshness.sql', '20261274_daily_health_ktff_scores.sql', '20261276_event_jobs_data_jobs.sql',
+    '20261275_ktff_follow.sql', '20261283_ktff_follow_no_token.sql']) {
+    const r = await run(db, read(f).replace(/^NOTIFY pgrst.*$/m, ''))
+    if (!r.ok) { try { await db.exec('ROLLBACK') } catch {} ; await db.exec('RESET ROLE'); throw new Error(`later chain: ${f}: ${r.msg}`) }
+  }
+  return db
+}

@@ -1,5 +1,6 @@
-import { View, Text, TouchableOpacity, StyleSheet, LayoutAnimation, UIManager, Platform,
+import { View, TouchableOpacity, StyleSheet, LayoutAnimation, UIManager, Platform,
   AccessibilityInfo } from 'react-native'
+import Text, { HOME_TEXT_CAP, useLargeText } from '../../ui/ScaledText'
 import { Ionicons } from '@expo/vector-icons'
 import { t } from '../../../constants/i18n'
 import { colors, radii, space, type, elevation, press, motion, ellipsizeSlack, TAP } from '../../../constants/theme'
@@ -10,6 +11,7 @@ import { colors, radii, space, type, elevation, press, motion, ellipsizeSlack, T
 // as its own 44pt target so a dismiss can never start the tour.
 export default function TourChip({ lang, onStart, onDismiss }) {
   const label = t('tourChip', lang)
+  const large = useLargeText()
   // × only: a short fade out, so the content below doesn't jump. Start stays instant (the tour
   // measures Home right after).
   function dismiss() {
@@ -24,12 +26,12 @@ export default function TourChip({ lang, onStart, onDismiss }) {
   }
   return (
     <View style={[s.chip, elevation.card]}>
-      <TouchableOpacity style={s.start} onPress={onStart} activeOpacity={press.small}
+      <TouchableOpacity style={[s.start, large && s.startLarge]} onPress={onStart} activeOpacity={press.small}
         accessibilityRole="button" accessibilityLabel={label}>
         <View style={s.icon}>
           <Ionicons name="compass-outline" size={18} color={colors.primaryDark} />
         </View>
-        <Text style={s.label} numberOfLines={1}>{label}</Text>
+        <Text style={s.label} numberOfLines={large ? undefined : 1} maxFontSizeMultiplier={HOME_TEXT_CAP}>{label}</Text>
       </TouchableOpacity>
       <TouchableOpacity style={s.close} onPress={dismiss} activeOpacity={press.small}
         accessibilityRole="button" accessibilityLabel={t('tourChipDismiss', lang)}>
@@ -44,6 +46,7 @@ const s = StyleSheet.create({
            backgroundColor: colors.card, borderRadius: radii.pill },
   start: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space[8], minHeight: TAP,
            paddingLeft: space[8], paddingRight: space[4] },
+  startLarge: { paddingVertical: space[4] },
   icon:  { width: 32, height: 32, borderRadius: radii.pill, backgroundColor: colors.primaryLight,
            alignItems: 'center', justifyContent: 'center' },
   label: { ...type.rowTitle, ...ellipsizeSlack, color: colors.primaryDark, flexShrink: 1 },

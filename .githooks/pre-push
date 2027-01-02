@@ -132,6 +132,13 @@ node scripts/check-contact-events-vocab.mjs >/dev/null || {
   exit 1
 }
 
+# The weekly draw may only be turned on by a migration numbered after 20261351, which closes two gaps first. Light, offline.
+node scripts/check-draw-on-order.mjs --selftest >/dev/null && node scripts/check-draw-on-order.mjs >/dev/null || {
+  node scripts/check-draw-on-order.mjs --selftest >&2; node scripts/check-draw-on-order.mjs >&2
+  echo "  push blocked: a migration turns the draw on out of order (npm run check:draw-on-order)."
+  exit 1
+}
+
 # Explore map pin-source gate. Blocks a push where the map would draw a dark module's
 # content — a leak no flag guard sees, because the flag is still false and only the
 # CONSUMER of it is wrong. See the header of scripts/validate-map-sources.mjs.
@@ -159,6 +166,12 @@ node scripts/check-sync-novest-auth.mjs || {
   exit 1
 }
 
+# sync-novest feed read: retries, completeness (fails closed) and database writes, offline.
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-sync-novest-feed.mjs || {
+  echo "pre-push: sync-novest feed check failed — see above." >&2
+  exit 1
+}
+
 # send-duty-notification / send-weekend-digest: same gate, first in the handler, verify_jwt true; duty responses carry no user counts.
 node scripts/check-push-fn-auth.mjs || {
   echo "pre-push: push function caller check failed — see above." >&2
@@ -168,6 +181,12 @@ node scripts/check-push-fn-auth.mjs || {
 # admin-push: the admin gate (signed-in non-guest with profiles.role admin) first in the handler, verify_jwt true, no id/token in logs or responses.
 node scripts/check-admin-push-auth.mjs || {
   echo "pre-push: admin-push caller check failed — see above." >&2
+  exit 1
+}
+
+# event-maintenance runs a copy of the organiser photo code: the copy must equal utils/.
+node scripts/sync-organiser-photos-shared.mjs --check || {
+  echo "pre-push: the edge copy of the organiser photo code is stale — see above." >&2
   exit 1
 }
 
@@ -226,10 +245,22 @@ node scripts/check-health-codes-sql.mjs || {
   exit 1
 }
 
+# Weekly draw: constants/checkinDraw.js must say what the draw SQL does (skips until a migration defines it).
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-checkin-draw.mjs || {
+  echo "  push blocked: the weekly draw constants and the SQL disagree (npm run draw:check)."
+  exit 1
+}
+
 # Google calls stay anonymous (Maps ToS §4.4, closed 2026-10-08 on exactly this): no user
 # identifier in any google-places request to Google, nearby centre rounded to 4 dp.
 node scripts/check-google-calls-anonymous.mjs || {
   echo "  push blocked: a google-places request to Google would carry user data or an unrounded position."
+  exit 1
+}
+
+# Walking line: the walker's position reaches HeiGIT rounded to 4 dp (~10 m), as the policy says.
+node scripts/check-walk-leg-rounding.mjs || {
+  echo "  push blocked: walk-leg and the privacy text disagree on the ~10 m rounding (npm run walkleg:rounding)."
   exit 1
 }
 

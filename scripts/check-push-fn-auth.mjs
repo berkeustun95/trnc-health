@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push (+ its testers.ts body, secret-probe.ts) and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
+// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push (+ its testers.ts body, secret-probe.ts), duty-push-receipts and ktff-follow-receipts caller gate, offline: verify_jwt true, the serviceCaller check
 // (ktff-follow-push: serviceCaller || secretKeyCaller, so the ktff-test-push workflow's sb_secret_ key is accepted; its probe and the table it reads are pinned below)
 // as the first statements of the handler, and every HTTP response body limited to an identifier allow-list (no user counts, no spreads).
 // The pure decision (_shared/caller-auth.mjs) is tested in check-sync-novest-auth.mjs; here it only has to exist.
@@ -24,6 +24,7 @@ const COUNT_KEYS = ['notified', 'pushed', 'pushOk', 'pushErrorCount', 'pushRetri
 const FNS = [
   { name: 'send-duty-notification', finalBody: /JSON\.stringify\(\{ ok: !pushFailed, caller, date: today, outcome \}\)/, allow: NO_COUNTS },
   { name: 'duty-push-receipts', finalBody: /JSON\.stringify\(\{ ok: !failed, caller \}\)/, allow: new Set(['true', 'false', 'ok', 'caller', 'error', 'failed']) },
+  { name: 'ktff-follow-receipts', finalBody: /JSON\.stringify\(\{ ok: !failed, caller \}\)/, allow: new Set(['true', 'false', 'ok', 'caller', 'error', 'failed']) },
   { name: 'send-weekend-digest', finalBody: /JSON\.stringify\(\{ ok: outcome !== 'push_failed', caller,/, allow: DIGEST_BODY },
   { name: 'send-event-reminders', finalBody: /JSON\.stringify\(\{ ok: outcome !== 'push_failed', caller, outcome \}\)/, allow: EVENT_REMINDERS_BODY },
   { name: 'ktff-follow-push', finalBody: /JSON\.stringify\(\{ ok: outcome !== 'push_failed', caller, outcome \}\)/, allow: EVENT_REMINDERS_BODY },
@@ -49,6 +50,8 @@ function stringifyArgs(src) {
 }
 
 const cfg = JSON.parse(readFileSync(new URL('../supabase/functions/deploy-config.json', import.meta.url), 'utf8'))
+// event-maintenance moves and deletes files; its serviceCaller call (run.ts) has the same "role" branch. Its deno test holds the caller check.
+check(cfg.functions?.['event-maintenance']?.verify_jwt === true, 'deploy-config.json: event-maintenance verify_jwt must be true')
 for (const fn of FNS) {
   const n = fn.name
   check(cfg.functions?.[n]?.verify_jwt === true,

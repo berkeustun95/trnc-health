@@ -34,7 +34,7 @@ export default function FilterDropdown({
   open: openProp, onOpenChange,  // optional controlled open state
   searchPlaceholder = null,      // the search box hint (shown past 10 options); default: search by name or address
   style,
-  hitSlop,                       // optional: enlarges the pill's touch area (undefined = as before)
+  hitSlop,                       // optional: the pill's touch area (undefined = PILL_SLOP)
 }) {
   const insets = useSafeAreaInsets()
   const [openState, setOpenState] = useState(false)
@@ -129,7 +129,10 @@ export default function FilterDropdown({
   )
 }
 
-export function FilterPill({ label, text, active, style, hitSlop, onPress }) {
+// The pill draws ~38 dp tall; 3 dp above and below make it 44 to tap without changing how it looks.
+const PILL_SLOP = { top: 3, bottom: 3, left: 0, right: 0 }
+
+export function FilterPill({ label, text, a11yLabel, active, style, hitSlop = PILL_SLOP, onPress }) {
   return (
     <TouchableOpacity
       style={[st.pill, active && st.pillActive, style]}
@@ -137,7 +140,7 @@ export function FilterPill({ label, text, active, style, hitSlop, onPress }) {
       onPress={onPress}
       activeOpacity={0.8}
       accessibilityRole="button"
-      accessibilityLabel={label && label !== text ? `${label}: ${text}` : text}
+      accessibilityLabel={a11yLabel || (label && label !== text ? `${label}: ${text}` : text)}
     >
       <Text style={[st.pillText, active && st.pillTextActive]} numberOfLines={1}>{text}</Text>
       <Feather name="chevron-down" size={14} color={active ? colors.primary : colors.textSecondary} />

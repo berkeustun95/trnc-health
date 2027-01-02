@@ -156,7 +156,7 @@ describe('what grouping must not break (Berke, hold point 1)', () => {
 describe('wiring', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
   it('the list groups what it fetched; the detail links every earlier stage', () => {
-    expect(read('screens/DuyurularScreen.js')).toMatch(/setItems\(groupDuyurular\(await fetchAll\(\)\)\)/)
+    expect(read('screens/DuyurularScreen.js')).toMatch(/const rows = await withTimeout\(fetchAll, LOAD_TIMEOUT_MS\)[\s\S]{0,400}setItems\(groupDuyurular\(rows\)\)/)
     const d = read('screens/DuyuruDetailScreen.js')
     expect(d).toMatch(/earlier\.map\(/)
     expect(d).toMatch(/openUrl\(e\.official_url, 'earlier'\)/)

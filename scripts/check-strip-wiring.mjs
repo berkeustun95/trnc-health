@@ -28,6 +28,8 @@ ok('  ...and still passes promosEligible to resolveStripSlides (paid promos + ad
 ok('partner slides carry no Sponsorlu flag; the DB promo keeps it', !/sponsored:\s*true/.test(rd('utils/stripSlides.js')) && /sponsored/.test(rd('utils/homeStripResolver.js')), '')
 ok('the band row renders for the ÖRNEK / ÖNİZLEME tags and the closed chip even without a Sponsorlu tag (ÖNİZLEME hidden only in the owner-demo Preview build)', /\(!!time \|\| !!tag \|\| !!closedText \|\| !!item\.placeholder \|\| \(!!item\.unpublished && !EATERY_DEMO\)\)/.test(rd('components/home/redesign/Widgets.js')), '')
 ok('HomeScreen renders StripSlider', /<StripSlider\b/.test(home), '')
+ok('one strip, paused={stripPaused}, placed by both Home layouts (new: above the city line; old: between Duyurular and Make Home yours)',
+  (home.match(/<StripSlider\b/g) ?? []).length === 1 && /paused=\{stripPaused\}/.test(home) && /HOME_LAYOUT \? \(\s*<>\s*\{strip\}/.test(home) && /\{duyurular\}\{strip\}\{customise\}/.test(home), '')
 ok('the old single-card eateryGate is gone', !/eateryGate/.test(home) && !/eateryGate/.test(rd('utils/homeStripResolver.js')), '')
 { const h = rd('screens/HomeScreen.js'), m = h.match(/const stripPaused = ([^\n]*)/)
   ok('App-level sheets pause the slider (overlayOpen reaches stripPaused)', !!m && /overlayOpen/.test(m[1]) && /overlayOpen=\{[^}]*oliSheetOpen/.test(rd('App.js')), m?.[1] ?? '(stripPaused absent)') }

@@ -2,8 +2,8 @@
 // by check_in() in 20261092; this file asks for location, pre-checks the fix and explains
 // each refusal. The first check-in goes through CheckinNoticeSheet: a username and the
 // "others will see this" notice, or nothing is saved (approved 2026-10-02).
-import { useState } from 'react'
-import { View, Text, TextInput, StyleSheet } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { View, Text, TextInput, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
 import { supabase } from '../../lib/supabase'
@@ -49,12 +49,49 @@ export function Outcome({ code, already, metres, lang }) {
   return <Text style={s.err}>{msg}</Text>
 }
 
+// Title and button keep to this scale; the notice, the field and its feedback grow with the phone's text size and scroll.
+const FIXED_TEXT_SCALE = 1.3
+
 export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, onAccepted }) {
   const [name, setName] = useState('')
   const [nameState, setNameState] = useDisplayNameCheck(currentName ? '' : name)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const needsName = !currentName
+  const scrollRef = useRef(null)
+  const typing = useRef(false)
+  const at = useRef({ block: 0, input: 0, feedback: 0, error: 0, view: 0, content: 0, flashed: false, refusedAtSave: false }).current
+  const refused = !!nameState && !['checking', 'available', 'short', 'long'].includes(nameState.status)
+  // The notice is long. When the keyboard shrinks the sheet, or a message appears, bring what matters into view: an error,
+  // else while typing, or when the save itself refused the name, the field, or the reason when the two do not fit together.
+  function reveal(shrank) {
+    let y
+    if (error && !(shrank && typing.current)) y = at.error
+    else if (typing.current || (refused && at.refusedAtSave)) {
+      const field = at.block + at.input
+      y = refused && at.content - field > at.view ? at.block + at.feedback : field
+    } else return
+    scrollRef.current?.scrollTo({ y: Math.max(0, Math.min(y, at.content - at.view)), animated: true })
+  }
+  // iPhone hides its scroll bar until the first scroll: show it once, so the field below the notice is not missed.
+  function hintScroll() {
+    if (at.flashed || !at.view || at.content <= at.view) return
+    at.flashed = true
+    scrollRef.current?.flashScrollIndicators()
+  }
+  function onViewLayout(e) {
+    const { height } = e.nativeEvent.layout
+    const shrank = height < at.view
+    at.view = height
+    hintScroll()
+    if (shrank) reveal(true)
+  }
+  useEffect(() => {
+    typing.current = false; at.view = 0; at.content = 0; at.flashed = false; at.refusedAtSave = false
+    setError(null)
+  }, [visible])
+  useEffect(() => { if (at.refusedAtSave) reveal() }, [nameState])
+  function changeName(v) { at.refusedAtSave = false; setName(v); setError(null) }
   const canGo = !busy && (!needsName || nameState?.status === 'available')
 
   async function confirm() {
@@ -63,7 +100,7 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
       const { error: err, status } = await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', uid)
       if (err) {
         const nameErr = await displayNameSaveError(err, name.trim())
-        if (nameErr) setNameState(nameErr); else setError(status === 0 ? t('checkinOffline', lang) : t('checkinFailed', lang))
+        if (nameErr) { at.refusedAtSave = true; setNameState(nameErr) } else setError(status === 0 ? t('checkinOffline', lang) : t('checkinFailed', lang))
         setBusy(false); return
       }
     }
@@ -74,25 +111,35 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
   }
 
   return (
-    <BottomSheet visible={visible === true} onClose={onClose} title={t('checkinNoticeTitle', lang)} lang={lang}>
-      <View style={s.sheet}>
+    <BottomSheet visible={visible === true} onClose={onClose} title={t('checkinNoticeTitle', lang)} lang={lang}
+      liftForKeyboard="all" titleMaxScale={FIXED_TEXT_SCALE}>
+      <ScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.scrollBody} keyboardShouldPersistTaps="handled"
+        persistentScrollbar onLayout={onViewLayout} onContentSizeChange={(_, h) => { at.content = h; hintScroll(); reveal() }}>
         <View style={s.noticeRow}>
           <Ionicons name="eye-outline" size={20} color={colors.primaryDark} />
-          <Text style={s.body}>{t('checkinNoticeBody', lang)}</Text>
+          <Text style={[s.body, s.noticeText]}>{t('checkinNoticeBody', lang)}</Text>
         </View>
         {needsName ? (
-          <View>
+          <View onLayout={e => { at.block = e.nativeEvent.layout.y }}>
             <Text style={s.label}>{t('checkinNameLabel', lang)}</Text>
-            <TextInput style={s.input} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false}
+            <TextInput style={s.input} onLayout={e => { at.input = e.nativeEvent.layout.y }}
+              onFocus={() => { typing.current = true }} onBlur={() => { typing.current = false }} value={name} onChangeText={changeName} autoCapitalize="none" autoCorrect={false}
               placeholder={t('checkinNamePlaceholder', lang)} placeholderTextColor={colors.textSecondary}
               accessibilityLabel={t('checkinNameLabel', lang)} />
-            <NameFeedback state={nameState} lang={lang} onPick={setName} />
+            <View onLayout={e => { at.feedback = e.nativeEvent.layout.y; reveal() }}>
+              <NameFeedback state={nameState} lang={lang} onPick={changeName} />
+            </View>
           </View>
         ) : (
           <Text style={s.body}>{t('checkinShownAs', lang).replace('{name}', currentName)}</Text>
         )}
-        {!!error && <Text style={s.err}>{error}</Text>}
-        <Button title={t('checkinNoticeConfirm', lang)} onPress={confirm} loading={busy} disabled={!canGo} fullWidth />
+        {!!error && (
+          <Text style={[s.err, s.sheetErr]} accessibilityLiveRegion="polite"
+            onLayout={e => { at.error = e.nativeEvent.layout.y; reveal() }}>{error}</Text>
+        )}
+      </ScrollView>
+      <View style={s.footer}>
+        <Button title={t('checkinNoticeConfirm', lang)} onPress={confirm} loading={busy} disabled={!canGo} fullWidth wrap maxScale={FIXED_TEXT_SCALE} />
       </View>
     </BottomSheet>
   )
@@ -145,10 +192,14 @@ export default function CheckinAction({ place, session, lang, onRequireAccount, 
 }
 
 const s = StyleSheet.create({
-  sheet:     { gap: 14, paddingBottom: 8 },
+  scroll:    { flexGrow: 0, flexShrink: 1 },
+  scrollBody:{ gap: 14 },
+  footer:    { flexShrink: 0, paddingTop: 14, paddingBottom: 8 },
+  sheetErr:  { marginTop: 0 },
   noticeRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: colors.primaryLight,
                borderRadius: radii.md, padding: 12 },
-  body:      { ...type.body, color: colors.textPrimary, flex: 1 },
+  body:      { ...type.body, color: colors.textPrimary },
+  noticeText:{ flex: 1 },
   label:     { ...type.meta, color: colors.textSecondary, marginBottom: 6 },
   input:     { ...type.body, color: colors.textPrimary, borderWidth: 1.5, borderColor: colors.border,
                borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: colors.card },

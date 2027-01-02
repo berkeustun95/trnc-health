@@ -289,7 +289,14 @@ const SURFACES = [
   // before this the 24 new keys were checked only by hand. homeGroups carries labelKey /
   // titleKey maps; the ui components carry the shared uiRetry / uiClose / uiLoadFailed.
   'components/home/redesign/RedesignHero.js',
+  'components/home/redesign/HomeTopRow.js',
+  'components/home/redesign/HomeLandmark.js',
+  'components/home/redesign/CityLine.js',
+  'components/home/redesign/OliBubble.js',
+  'components/home/redesign/weatherChip.js',
   'components/home/redesign/Widgets.js',
+  'components/home/redesign/ThirdTile.js',
+  'utils/matchTileText.js',
   'components/home/redesign/OliBar.js',
   'components/home/redesign/TourChip.js',   // Onboarding v2 "Tura başla"
   'components/home/redesign/ServicePanels.js',
@@ -386,6 +393,7 @@ const SAME_AS_ENGLISH = {
   'menuMarketplace': Object.fromEntries(['Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian']
     .map(l => [l, 'Bandabuliya is the brand name in every language (Berke, 2026-11-09); mkTagline says what it is'])),
   // ─── Araçlar (cars), 2026-11-07: the same word in these languages ──────────────────
+  'badgesProgress': { French: 'the French word is "badges" too (as badgesTitle, "Badges de parcours")' },
   'homeServicesTitle': { French: 'Services is the French word' },
   'carsFilterDistrict': { French: 'District is French (as ddDistrict)' },
   'carsRentalExtras': { Spanish: 'Extras is the Spanish word', German: 'Extras is the German word' },

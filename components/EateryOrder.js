@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, Pressable, ScrollView, TextInput, AccessibilityInfo, Animated, Easing, PixelRatio, Platform, Modal, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, Pressable, ScrollView, TextInput, AccessibilityInfo, Animated, Easing, PixelRatio, findNodeHandle, Platform, Modal, StyleSheet, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { t, tCount } from '../constants/i18n'
-import { ORDER_NOTE_MAX, deliveryReady, cardState, shortAddress, deliveryFromEntry, eateryItemOptions, sheetFadeVisible, eateryOptionLabel, resolveLineOptions, isFreeExtra, optionDetail, formatPrice, eaterySiteHost } from '../constants/eatery'
+import { ORDER_NOTE_MAX, PHONE_INPUT_MAX, normalizeOrderPhone, deliveryReady, cardState, shortAddress, deliveryFromEntry, orderCallOffered, eateryItemOptions, sheetFadeVisible, eateryOptionLabel, resolveLineOptions, isFreeExtra, optionDetail, formatPrice, eaterySiteHost } from '../constants/eatery'
 import MapView from 'react-native-maps'
 import { MAP_PROVIDER } from '../utils/googleMap'
 import { loadBook, setLastUsed } from '../utils/eateryAddress'
 import AddressBookSheet, { KindWell, addressLabel } from './AddressBookSheet'
 import useKeyboardTop from '../utils/useKeyboardTop'
-import { colors, font, type, radii, space, press, motion, TAP, withAlpha } from '../constants/theme'
+import { colors, font, type, scale, radii, space, press, motion, TAP, withAlpha } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { ScreenHeader, Card, Button, RemoteImage, BottomSheet, PageCanvas } from './ui'
 import { EateryLogo, eateryImageUrl } from './EateryBits'
 
@@ -19,7 +20,7 @@ import { EateryLogo, eateryImageUrl } from './EateryBits'
 
 const MAX_QTY = 99
 // What the Sepetim footer says under the send button (null = nothing). Set by EateryPartnerScreen's sendOrder.
-const ORDER_ERR_KEY = { adult: 'eateryOrderAdultOnly', generic: 'eateryOrderErrGeneric', rate: 'eateryOrderErrRate', account: 'eateryOrderErrAccount', prices: 'eateryOrderErrPrices', items: 'eateryOrderErrItems', closed: 'eateryOrderErrClosed' }
+const ORDER_ERR_KEY = { adult: 'eateryOrderAdultOnly', generic: 'eateryOrderErrGeneric', lost: 'eateryAutoErrLost', waiting: 'eateryAutoWaiting', rate: 'eateryOrderErrRate', account: 'eateryOrderErrAccount', prices: 'eateryOrderErrPrices', items: 'eateryOrderErrItems', closed: 'eateryOrderErrClosed' }
 
 // 0 = a single "Ekle" pill; 1+ = [−] n [+]. Every target is 44pt.
 // min / max: the options sheet's own bounds. Without min (every menu and basket row) nothing changes: the pill at 0 and the bin at 1.
@@ -214,21 +215,21 @@ function SheetBody({ item, lang, initial, editing, onConfirm, mode }) {
         onScroll={e => setM({ offsetY: e.nativeEvent.contentOffset.y })}>
         {removals.length > 0 && (
           <View>
-            <Text style={st.secHead} accessibilityRole="header">{t('eateryOptRemoveTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptRemoveTitle', lang)}</Text>
             <Text style={st.secHint}>{t('eateryOptRemoveHint', lang)}</Text>
             {removals.map(o => <RemoveRow key={o.id} label={eateryOptionLabel(o, lang)} included={!removed.has(Number(o.id))} onToggle={() => toggle(Number(o.id))} lang={lang} />)}
           </View>
         )}
         {freeExtras.length > 0 && (
           <View>
-            <Text style={st.secHead} accessibilityRole="header">{t('eateryOptFreeTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptFreeTitle', lang)}</Text>
             <Text style={st.secHint}>{t('eateryOptFreeHint', lang)}</Text>
             {freeExtras.map(o => <FreeRow key={o.id} label={eateryOptionLabel(o, lang)} checked={(extraQty[o.id] || 0) > 0} onToggle={() => toggleFree(o.id)} />)}
           </View>
         )}
         {extras.length > 0 && (
           <View>
-            <Text style={st.secHead} accessibilityRole="header">{t('eateryOptExtraTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptExtraTitle', lang)}</Text>
             {extras.map(o => (
               <ExtraRow key={o.id} label={eateryOptionLabel(o, lang)} priceText={Number(o.price) > 0 ? formatPrice(o.price, item.currency, lang) : ''} qty={extraQty[o.id] || 0}
                 max={Math.max(1, Number(o.max_qty) || 1)} onChange={q => setExtraQty(e => ({ ...e, [o.id]: q }))} lang={lang} />
@@ -302,7 +303,7 @@ function PinMap({ lat, lng, live }) {
 }
 
 // open: the basket page is on screen; the map view mounts only then (delivery mode, with a pin), its empty frame stays through the slide-out.
-function DeliveryCard({ lang, delivery, onDelivery, onAddress, open }) {
+function DeliveryCard({ lang, userId, delivery, onDelivery, onAddress, open, auto = false }) {
   const isHome = delivery.mode === 'delivery'
   const state = cardState(delivery.addressId ? delivery : null)
   const has = state !== 'none'
@@ -313,7 +314,7 @@ function DeliveryCard({ lang, delivery, onDelivery, onAddress, open }) {
   useEffect(() => () => { alive.current = false; clearTimeout(timer.current) }, [])
   const [sheet, setSheet] = useState({ open: false, book: null })
   const openSheet = async () => {
-    const book = await loadBook()   // read again each time: no stale list after an edit or a delete
+    const book = await loadBook(userId)   // read again each time: no stale list after an edit or a delete
     if (alive.current) setSheet({ open: true, book })
   }
   // BottomSheet's onClose fires only for the user's own dismissal; a close we ask for slides out unannounced. So anything that opens the
@@ -324,11 +325,11 @@ function DeliveryCard({ lang, delivery, onDelivery, onAddress, open }) {
     if (!fn) return
     timer.current = setTimeout(() => { timer.current = null; if (alive.current) fn() }, motion.sheetOut + 60)
   }
-  const choose = e => { setLastUsed(e.id); onDelivery(deliveryFromEntry(e)); closeThen() }
+  const choose = e => { setLastUsed(userId, e.id); onDelivery(deliveryFromEntry(e)); closeThen() }
   const pickHome = async () => {
     onDelivery({ mode: 'delivery' })
     if (delivery.addressId || isHome) return
-    const book = await loadBook()
+    const book = await loadBook(userId)
     const a = book.items.find(i => i.id === book.lastUsedId)
     if (!alive.current) return
     if (a) onDelivery(deliveryFromEntry(a)); else onAddress(null)   // an empty book goes straight into the editor
@@ -361,7 +362,7 @@ function DeliveryCard({ lang, delivery, onDelivery, onAddress, open }) {
           {state === 'none' && <Button variant="secondary" fullWidth icon="add" title={t('eateryAddrAdd', lang)} onPress={() => onAddress(null)} />}
           {state === 'incomplete' && <Button fullWidth icon="alert-circle-outline" title={t('eateryAddrComplete', lang)} onPress={() => onAddress(delivery)} />}
           {has && <Button variant="secondary" fullWidth icon="swap-horizontal" title={t('eateryAddrChange', lang)} onPress={openSheet} />}
-          <Text style={st.hint}>{t('eateryDeliveryPrivacy', lang)}</Text>
+          <Text style={st.hint}>{t(auto ? 'eateryAutoPrivacy' : 'eateryDeliveryPrivacy', lang)}</Text>
         </View>
       )}
       <AddressBookSheet visible={sheet.open === true} lang={lang} book={sheet.book} selectedId={delivery.addressId}
@@ -400,22 +401,36 @@ export function SiteHandoff({ visible, partner, lines, totalText, lang }) {
   )
 }
 
+// Fits "+90 533 000 00 00" at text size 1; at large text the clear button drops to its own line instead of cutting the number.
+// A minWidth, not a flexBasis: with a flexBasis the row did not wrap on the phone once the saved number filled in.
+// The page edge and the card's padding (16 each side) cap it at the card's inside.
+const PHONE_FIELD_W = 160
+
 // "Sepetim": slides in over the partner page and slides out again (reduced motion: no slide either way). The parent
 // keeps it mounted until onClosed, so Android back / the iOS edge swipe (EateryPartnerScreen's backRef flips `open`)
 // animate out too. The scroll area holds everything but the footer, which stays pinned above the nav bar / keyboard.
-export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null }) {
+export function BasketPage({ partner, lang, userId, open, mode = 'whatsapp', onCall, canCall = false, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null, auto = null }) {
   const insets = useSafeAreaInsets()
-  const { width: winW } = useWindowDimensions()
+  const { width: winW, fontScale } = useWindowDimensions()
   const kbTop = useKeyboardTop()
   const footerRef = useRef(null)
   const rootRef = useRef(null)
   const noteInput = useRef(null)
-  const focused = useRef(null)   // the input the keyboard is for (the note)
+  const phoneInput = useRef(null)
+  const phoneBox = useRef(null)
+  // The clear button goes away with the number, so a screen reader is moved to the now empty field.
+  const forgetPhone = async () => {
+    if (!(await auto.onForget())) return
+    const h = findNodeHandle(phoneInput.current)
+    if (h) AccessibilityInfo.setAccessibilityFocus(h)
+  }
+  const [typing, setTyping] = useState(false)   // the phone field has focus: no error yet
+  const focused = useRef(null)   // the input the keyboard is for (the note or the phone)
   const scrollY = useRef(0)
   const hadKb = useRef(false)
   // Back closes the keyboard but leaves the field focused, and the next tap elsewhere is then swallowed: blur with it.
   useEffect(() => {
-    if (kbTop == null && hadKb.current) noteInput.current?.blur()
+    if (kbTop == null && hadKb.current) { noteInput.current?.blur(); phoneInput.current?.blur() }
     hadKb.current = kbTop != null
   }, [kbTop])
   const onFocusInput = useCallback(ref => { focused.current = ref }, [])
@@ -442,9 +457,16 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
     Animated.timing(slide, { toValue: to, duration: open ? motion.sheetIn : motion.sheetOut,
       easing: open ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic), useNativeDriver: true }).start(done)
   }, [open])
-  // Keeps the note above the pinned footer: it scrolls to the end (its counter and hint show).
+  // Keeps the field above the pinned footer. The note is last: scroll to the end (its counter and hint show). The phone card sits
+  // above it, so it is measured.
   const reveal = useCallback(() => {
-    if (focused.current && scrollRef.current) scrollRef.current.scrollToEnd({ animated: !reduce })
+    const scroll = scrollRef.current, field = focused.current
+    if (!field || !scroll) return
+    if (field !== phoneBox) { scroll.scrollToEnd({ animated: !reduce }); return }
+    scroll.getNativeScrollRef?.()?.measureInWindow((_x, top, _w, height) => field.current?.measureInWindow((_fx, y, _fw, h) => {
+      const by = y + h > top + height ? y + h - top - height : y < top ? y - top : 0
+      if (by) scroll.scrollTo({ y: Math.max(0, scrollY.current + by), animated: !reduce })
+    }))
   }, [reduce])
   useEffect(() => {
     if (kbTop == null) return
@@ -458,9 +480,12 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
   const stale = lines.some(l => l.stale)   // an option that no longer exists: nothing is sent until that line is edited or removed
   const shut = closed === true && !phone && !site   // a closed WhatsApp partner: the basket stays, only the send is off
   const msgKey = phone ? (stale ? 'eateryListStaleBlock' : null) : ageGate ? 'eateryOrderAdultOnly' : stale ? 'eateryOptStaleBlock' : orderError && !(shut && orderError === 'closed') ? ORDER_ERR_KEY[orderError] : null
-  const tone = !ageGate && (stale || ['generic', 'rate', 'account'].includes(orderError)) ? 'bad' : 'calm'   // a state or a refreshed basket is not an alarm
+  const tone = !ageGate && (stale || ['generic', 'lost', 'rate', 'account'].includes(orderError)) ? 'bad' : 'calm'   // a state or a refreshed basket is not an alarm
   const ready = deliveryReady(delivery)
-  const deliveryKey = ready ? null : delivery.mode === 'delivery' ? 'eateryDeliveryNeedAddress' : 'eateryDeliveryNeedChoose'
+  const phoneOk = !auto || normalizeOrderPhone(auto.value).ok
+  const phoneBad = !phoneOk && !!auto.value.trim() && !typing
+  const deliveryKey = !ready ? (delivery.mode === 'delivery' ? 'eateryDeliveryNeedAddress' : 'eateryDeliveryNeedChoose') : phoneOk || phoneBad ? null : 'eateryAutoPhoneNeed'
+  const callShown = orderCallOffered(msgKey, canCall, kbTop != null)   // while it shows, the send steps down
   const showSignIn = !phone && (ageGate === 'guest' || (!ageGate && orderError === 'account'))
   useEffect(() => {
     if (msgKey) AccessibilityInfo.announceForAccessibility?.(t(msgKey, lang))   // iOS does not always speak a live region
@@ -469,7 +494,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
     <Animated.View ref={rootRef} collapsable={false} style={[StyleSheet.absoluteFill, { transform: [{ translateX: slide }] }]} accessibilityViewIsModal>
       <PageCanvas flat>
       <SafeAreaView style={st.page} edges={['top']} {...(covered ? { importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true } : null)}>
-        <ScreenHeader lang={lang} title={t(phone ? 'eateryListTitle' : 'eateryBasketTitle', lang)} onBack={onClose} />
+        <ScreenHeader lang={lang} title={t(phone ? 'eateryListTitle' : 'eateryBasketTitle', lang)} onBack={onClose} adaHeading />
         <ScrollView ref={scrollRef} style={st.scroll} contentContainerStyle={[st.content, empty && { paddingBottom: insets.bottom + space[16] }]}
           keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
           onScroll={e => { scrollY.current = e.nativeEvent.contentOffset.y }} scrollEventThrottle={16}>
@@ -480,7 +505,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
           {empty ? (
             <View style={st.empty}>
               <Ionicons name={phone ? 'list-outline' : 'basket-outline'} size={44} color={colors.textSecondary} />
-              <Text style={st.emptyTitle} accessibilityRole="header">{t(phone ? 'eateryListEmpty' : 'eateryBasketEmpty', lang)}</Text>
+              <Text style={[st.emptyTitle, scale.heading, headingFace(lang)]} accessibilityRole="header">{t(phone ? 'eateryListEmpty' : 'eateryBasketEmpty', lang)}</Text>
               <Text style={st.emptyBody}>{t(phone ? 'eateryListEmptyBody' : 'eateryBasketEmptyBody', lang)}</Text>
               <Button variant="secondary" title={t('eateryBasketBackToMenu', lang)} onPress={onClose} style={st.emptyBtn} />
             </View>
@@ -494,7 +519,22 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
                 ))}
               </Card>
               <Button variant="text" icon="trash-outline" title={t(phone ? 'eateryListClear' : 'eateryBasketClear', lang)} onPress={onClear} style={st.clear} />
-              {!phone && !site && <DeliveryCard lang={lang} delivery={delivery} onDelivery={onDelivery} onAddress={onAddress} open={open === true} />}
+              {!phone && !site && <DeliveryCard key={userId || ''} userId={userId} lang={lang} delivery={delivery} onDelivery={onDelivery} onAddress={onAddress} open={open === true} auto={!!auto} />}
+              {!phone && !site && !!auto && (
+                <View ref={phoneBox} collapsable={false}>
+                  <Card>
+                    <Text style={st.noteLabel}>{t('eateryAutoPhoneLabel', lang)}</Text>
+                    <View style={st.phoneRow}>
+                      <TextInput ref={phoneInput} style={[st.phoneInput, st.phoneField, { minWidth: Math.min(PHONE_FIELD_W * fontScale, winW - 4 * space[16]) }, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
+                        keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="05__ ___ __ __" placeholderTextColor={colors.textSecondary}
+                        accessibilityLabel={t('eateryAutoPhoneLabel', lang)}
+                        onFocus={() => { setTyping(true); focusReveal(phoneBox) }} onBlur={() => { setTyping(false); onBlurInput(phoneBox) }} />
+                      {!!auto.onForget && <Button variant="text" title={t('uiClear', lang)} accessibilityLabel={`${t('uiClear', lang)}: ${t('eateryAutoPhoneLabel', lang)}`} onPress={forgetPhone} disabled={sending} style={st.phoneClear} />}
+                    </View>
+                    <Text style={[st.hint, phoneBad && st.errBad]} accessibilityLiveRegion="polite">{t(phoneBad ? 'eateryAutoPhoneError' : 'eateryAutoPhoneHint', lang)}</Text>
+                  </Card>
+                </View>
+              )}
               {site && <Text style={st.listHint}>{t('eateryOrderOnSiteHint', lang).replace('{host}', () => eaterySiteHost(partner) || '')}</Text>}
               {!phone && !site && (
                 <Card>
@@ -525,12 +565,15 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
               <Button fullWidth icon="open-outline" title={t('eateryOrderOnSite', lang).replace('{host}', () => eaterySiteHost(partner) || '')} onPress={onSiteOrder} disabled={stale} />
             ) : <>
               {shut && <Text accessibilityLiveRegion="polite" style={[st.errText, st.errInfo, st.closedNote]}>{t('eateryClosedNoOrder', lang)}{opensText ? ` · ${opensText}` : ''}</Text>}
-              <Button fullWidth icon="logo-whatsapp" title={t('eateryOrderSend', lang)} loadingTitle={t('eateryOrderSending', lang)} onPress={onSend} loading={sending}
-              disabled={!ready || stale || shut} disabledHint={!shut && !orderError && !stale && deliveryKey && kbTop == null ? t(deliveryKey, lang) : undefined} />
+              <Button fullWidth variant={callShown ? 'outline' : 'primary'} icon={auto ? 'send' : 'logo-whatsapp'} title={t(auto ? 'eateryAutoSend' : 'eateryOrderSend', lang)} loadingTitle={t('eateryOrderSending', lang)} onPress={onSend} loading={sending}
+              disabled={!ready || !phoneOk || stale || shut} disabledHint={!shut && !orderError && !stale && deliveryKey && kbTop == null ? t(deliveryKey, lang) : undefined} />
             </>}
             <View accessibilityLiveRegion="polite">
               {!!msgKey && msgKey !== 'eateryOrderErrAccount' && <Text style={[st.errText, tone === 'bad' ? st.errBad : ageGate ? st.errCalm : st.errInfo]}>{t(msgKey, lang)}</Text>}
             </View>
+            {callShown && (
+              <Button fullWidth wrap icon="call-outline" title={t('eateryAutoCall', lang)} onPress={onCall} style={st.errBtn} />
+            )}
             {showSignIn && (
               <Button variant="secondary" fullWidth title={t('eateryOrderErrAccount', lang)} onPress={onSignIn} style={st.errBtn} />
             )}
@@ -629,6 +672,11 @@ const st = StyleSheet.create({
   totalVal:  { ...type.sectionHeading, fontVariant: ['tabular-nums'], color: colors.textPrimary },
   noteLabel: { ...type.rowTitle, color: colors.textPrimary, marginBottom: space[8] },
   input:     { minHeight: 72, maxHeight: 140, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
+  phoneInput:{ minHeight: TAP, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
+  phoneRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: space[8] },
+  phoneField:{ flex: 1 },
+  phoneClear:{ marginEnd: -space[8] },
+  inputBad:  { borderColor: colors.dangerInk },
   counter:   { ...type.meta, color: colors.textSecondary, alignSelf: 'flex-end', marginTop: space[4] },
   hint:      { ...type.small, color: colors.textSecondary, marginTop: space[8] },
   listHint:  { ...type.small, color: colors.textSecondary, textAlign: 'center' },

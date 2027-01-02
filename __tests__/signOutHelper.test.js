@@ -18,7 +18,7 @@ jest.mock('../lib/supabase', () => {
     const q = {
       eq: (col, val) => { filters.push([col, val]); return q },
       not: (col, op, val) => { filters.push([col, 'not', op, val]); return q },
-      maybeSingle: () => Promise.resolve({ data: mockState.settingsRow ?? null, error: null }),
+      maybeSingle: () => Promise.resolve({ data: table === 'profiles' ? { role: mockState.role ?? 'customer' } : mockState.settingsRow ?? null, error: null }),
       then: (res, rej) => {
         mockOrder.push(kind)
         q.record = { table, patch, filters, opts }

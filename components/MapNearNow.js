@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, type, radii, elevation, press } from '../constants/theme'
+import { colors, type, radii, elevation, press, TAP } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { addBackListener } from '../utils/backHandler'
 import { eventIcon } from '../constants/mapEvents'
@@ -28,7 +28,7 @@ export function NearNowPill({ onPress, lang, bottom }) {
 function rowLook(item, lang, nameOf) {
   if (item.kind === 'event') {
     const e = item.event
-    return { icon: eventIcon(e.category), ink: EVENT_INK, title: e.title, note: `${t('dateToday', lang)} ${hhmm(e.start_date)}` }
+    return { icon: eventIcon(e.category), ink: EVENT_INK, title: e.title, note: item.live ? `${t('mapNow', lang)} · ${hhmm(e.start_date)}` : `${t('dateToday', lang)} ${hhmm(e.start_date)}` }
   }
   const p = item.pin
   if (item.kind === 'duty') return { icon: 'medkit', ink: colors.accent, title: p.row.name, note: t('nearNowDuty', lang), ok: true }
@@ -85,7 +85,7 @@ export function NearNowPanel({ items, hasPos, locating, onLocate, onOpen, onClos
 
 const s = StyleSheet.create({
   pill:      { position: 'absolute', left: 16, bottom: 24, flexDirection: 'row', alignItems: 'center', gap: 8,
-               paddingHorizontal: 16, paddingVertical: 11, borderRadius: radii.pill, backgroundColor: NEAR_INK, ...elevation.floating },
+               minHeight: TAP, paddingHorizontal: 16, paddingVertical: 11, borderRadius: radii.pill, backgroundColor: NEAR_INK, ...elevation.floating },
   pillText:  { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#fff' },
   panel:     { position: 'absolute', left: 16, right: 16, bottom: 24, backgroundColor: colors.cardBg, borderRadius: radii.card,
                paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6, ...elevation.floating },

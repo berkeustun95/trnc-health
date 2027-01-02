@@ -85,6 +85,7 @@ beforeEach(() => {
   mockDb.ktff_team_follows = [{ user_id: USER, team_id: 5, league_id: 1 }]
   mockDb.ktff_match_follows = [{ user_id: USER, match_id: 9 }]
   mockDb.ktff_follow_settings = []
+  mockDb.profiles = [{ id: USER, role: 'customer' }]
   signIn()
 })
 
@@ -132,4 +133,97 @@ test('an account that turned pushes off (push_on false) stays unregistered after
   mockDb.ktff_follow_settings = [{ user_id: USER, push_on: false, push_token: null }]
   expect(await effect(notif())).toBe(false)
   expect(mockDb.ktff_follow_settings[0].push_token).toBeNull()
+})
+
+// Partner accounts (Berke, 2026-12-15, option A): someone who followed as a customer and later became a partner account. Partner
+// sign-out stays a bare signOut(), so the launch clears the saved match-only address instead, and writes nothing else.
+describe('partner account on launch', () => {
+  const { syncFollowTokenForAccount } = require('../utils/ktffFollow')
+  const launch = N => syncFollowTokenForAccount(supabase, USER, 'Turkish',
+    { Notifications: N, Platform: { OS: 'ios' }, projectId: 'p', save: H.saveFollowPushToken, clear: H.clearPartnerFollowToken })
+  const writes = () => mockLog.filter(x => x.verb !== 'select')
+  const PARTNER_ROLES = ['provider', 'estate_agent', 'organizer', 'home_service_provider', 'insurance_provider', 'a_future_role']
+  beforeEach(() => {
+    mockDb.ktff_team_follows = [{ user_id: USER, team_id: 10 }]
+    mockDb.ktff_match_follows = []
+    mockDb.ktff_follow_settings = [{ user_id: USER, push_token: TOKEN, push_lang: 'Turkish', push_on: true }]
+    mockDb.profiles = [{ id: USER, role: 'customer', push_token: 'profile-token' }]
+    mockLog.length = 0
+    signIn()
+  })
+
+  test.each(PARTNER_ROLES)('%s: the saved address is cleared, nothing is saved, no other write', async role => {
+    mockDb.profiles[0].role = role
+    const N = notif()
+    await launch(N)
+    expect(writes()).toEqual([{ table: 'ktff_follow_settings', verb: 'update', patch: { push_token: null } }])
+    expect(mockDb.ktff_follow_settings).toEqual([{ user_id: USER, push_token: null, push_lang: 'Turkish', push_on: true }])
+    expect(mockDb.ktff_team_follows).toHaveLength(1)
+    expect(mockDb.profiles).toEqual([{ id: USER, role, push_token: 'profile-token' }])
+    expect(N.getPermissionsAsync).not.toHaveBeenCalled()
+    expect(N.getExpoPushTokenAsync).not.toHaveBeenCalled()
+  })
+
+  test('a follow with no saved address: a partner account never registers one', async () => {
+    mockDb.profiles[0].role = 'provider'
+    mockDb.ktff_follow_settings = []
+    const N = notif()
+    await launch(N)
+    expect(writes()).toEqual([])
+    expect(N.getExpoPushTokenAsync).not.toHaveBeenCalled()
+  })
+
+  test('a partner account that never followed anything: no write at all', async () => {
+    mockDb.profiles[0].role = 'provider'
+    mockDb.ktff_team_follows = []
+    mockDb.ktff_follow_settings = []
+    await launch(notif())
+    expect(writes()).toEqual([])
+  })
+
+  test.each(['customer', 'admin'])('control, %s: the address is registered as before', async role => {
+    mockDb.profiles[0].role = role
+    mockDb.ktff_follow_settings = []
+    await launch(notif())
+    expect(mockDb.ktff_follow_settings).toEqual([expect.objectContaining({ user_id: USER, push_token: TOKEN })])
+  })
+
+  test('role unknown (no profile row): neither saves nor clears', async () => {
+    mockDb.profiles = []
+    await launch(notif())
+    expect(writes()).toEqual([])
+  })
+
+  // Canlı Skor saves through the same writer (App's ensureFollowPush), and a role can change while the app is open.
+  test.each(PARTNER_ROLES)('%s: a save from inside Canlı Skor, or a language change, writes nothing', async role => {
+    mockDb.profiles[0].role = role
+    const before = JSON.stringify(mockDb.ktff_follow_settings)
+    expect(await H.saveFollowPushToken('ExponentPushToken[new]', USER, 'Greek')).toBe(false)
+    await H.saveFollowPushLang(USER, 'Greek')
+    expect(writes()).toEqual([])
+    expect(JSON.stringify(mockDb.ktff_follow_settings)).toBe(before)
+    expect(mockStore.ada_registered_follow_push_token).not.toBe('ExponentPushToken[new]')
+  })
+
+  test.each(['customer', 'admin'])('control, %s: both still save', async role => {
+    mockDb.profiles[0].role = role
+    expect(await H.saveFollowPushToken('ExponentPushToken[new]', USER, 'Turkish')).toBe(true)
+    await H.saveFollowPushLang(USER, 'Greek')
+    expect(mockDb.ktff_follow_settings[0]).toMatchObject({ push_token: 'ExponentPushToken[new]', push_lang: 'Greek' })
+  })
+
+  test('a clear that lands after another account signed in keeps that account\'s remembered address', async () => {
+    const real = supabase.from.getMockImplementation()
+    mockStore.ada_registered_follow_push_token = 'ExponentPushToken[next-account]'
+    supabase.from.mockImplementationOnce(t => { mockState.session = { user: { id: 'next', is_anonymous: false } }; return real(t) })
+    await H.clearPartnerFollowToken(USER)
+    expect(mockStore.ada_registered_follow_push_token).toBe('ExponentPushToken[next-account]')
+  })
+
+  test('the clear refuses another user and a signed-out phone', async () => {
+    await H.clearPartnerFollowToken('someone-else')
+    mockState.session = null
+    await H.clearPartnerFollowToken(USER)
+    expect(writes()).toEqual([])
+  })
 })

@@ -161,6 +161,18 @@ check('Data jobs tab: load error state', async () => {
   noTurkish()
 })
 
+check('Weekly draw tab: form, switch, testers and code box have no Turkish with the app in Turkish', async () => {
+  mockRpc.admin_get_checkin_parts = { data: { parts: [{ part: 'draw', mode: 'testers', live_from: null }], testers: [] }, error: null }
+  mockRpc.admin_list_prize_weeks = { data: [], error: null }
+  mockRpc.admin_list_draw_flags = { data: [], error: null }
+  mockRpc.admin_list_draw_misses = { data: [], error: null }
+  await mount()
+  await openTab('Weekly draw')
+  await screen.findByText('Next prize')
+  expect(seen()).toContain('Mark a code as used')
+  noTurkish()
+})
+
 check('Restaurant PIN tab: intro, choices, confirm dialog, feedback', async () => {
   await mount()
   await openTab(E('adminPinsTab'))

@@ -72,7 +72,7 @@ test("routePush 'live_scores' only acts through openLiveScoresPush, which needs 
 })
 
 test('the follow primer variant is wired to the Live Scores screen', () => {
-  expect(app).toContain("pushPrimerVariant.current = 'ktffFollow'")
+  expect(app).toContain("requestWithPrimer('notifications', { variant: 'ktffFollow' })")
   expect(app).toContain('onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined}')
   expect(app).not.toContain('claimGuestFollows')
   expect(app).toContain('onRequireAccount={requireAccount} />')
@@ -93,6 +93,6 @@ test('the follow-token effect runs for a signed-in account only, on a real devic
   expect(fx).toContain('!KTFF_FOLLOW || !session || isGuest(session)')
   expect(fx).toContain('AsyncStorage.removeItem(LEGACY_GUEST_KEY)')
   expect(fx).toContain('!Device.isDevice')
-  expect(fx).toContain('registerFollowTokenForAccount(supabase, session.user.id')
+  expect(fx).toContain('syncFollowTokenForAccount(supabase, session.user.id')
   expect(fx).toContain('[session?.user?.id]')
 })

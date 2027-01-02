@@ -9,12 +9,15 @@ import { t } from '../constants/i18n'
 // Maps logo on iOS) and may not be covered; iOS puts its "Legal" link bottom-right, so the
 // credit is raised above it there.
 const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright'
+// Uncapped, the longest credit (German) reaches the provider's logo on a 320dp screen at the largest system text.
+const OVERLAY_TEXT_CAP = 1.3
 
 export default function OsmAttribution({ lang, overlay = false, style }) {
   return (
     <TouchableOpacity onPress={() => Linking.openURL(OSM_COPYRIGHT_URL).catch(() => {})}
       activeOpacity={0.7} accessibilityRole="link" style={[overlay && s.overlay, style]}>
-      <Text style={[s.text, overlay && s.overlayText]} numberOfLines={1}>{t('osmAttribution', lang)}</Text>
+      <Text style={[s.text, overlay && s.overlayText]} numberOfLines={1}
+        maxFontSizeMultiplier={overlay ? OVERLAY_TEXT_CAP : undefined}>{t('osmAttribution', lang)}</Text>
     </TouchableOpacity>
   )
 }

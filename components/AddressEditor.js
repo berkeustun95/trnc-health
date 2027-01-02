@@ -15,7 +15,7 @@ import DeliveryPinPicker from './DeliveryPinPicker'
 // "Yeni adres / Adresi düzenle": a full page layered over Sepetim (an overlay, not a Modal: the permission explanation screen is
 // drawn by App's root host, which a Modal would cover). Three steps — name, location, details — and a map sub-step of step 2.
 // The step / picker state belongs to EateryPartnerScreen (its back chain and the header's back share one code path); the draft
-// lives here. Nothing is sent anywhere: the entry goes into the address book on this phone (utils/eateryAddress.js).
+// lives here. Nothing is sent anywhere: the entry goes into the signed-in account's book on this phone (utils/eateryAddress.js).
 // Defined outside the screen so typing never remounts it. seed: the delivery state of the entry being edited, or null for a new one.
 
 const KINDS = [['home', 'home-outline', 'eateryAddrKindHome'], ['work', 'briefcase-outline', 'eateryAddrKindWork'], ['other', 'location-outline', 'eateryAddrKindOther']]
@@ -71,7 +71,7 @@ function Field({ label, value, onChange, max, reg, onFocusField, onBlurField, er
   )
 }
 
-export default function AddressEditor({ lang, open, step, pickerOpen, seed, reduce, onStep, onPicker, onBack, onClosed, onSaved, onDeleted }) {
+export default function AddressEditor({ lang, userId, auto = false, open, step, pickerOpen, seed, reduce, onStep, onPicker, onBack, onClosed, onSaved, onDeleted }) {
   const insets = useSafeAreaInsets()
   const { width: winW } = useWindowDimensions()
   const kbTop = useKeyboardTop()
@@ -245,8 +245,8 @@ export default function AddressEditor({ lang, open, step, pickerOpen, seed, redu
       kind: draft.kind, name: draft.kind === 'other' ? draft.name : '', district: draft.district, street: draft.street, building: draft.building,
       floor: draft.floor, flat: draft.flat, directions: draft.directions, lat: draft.coords?.lat ?? null, lng: draft.coords?.lng ?? null, callPhone: phone.value,
     }
-    const r = editing ? await updateAddress(seed.addressId, entry) : await addAddress(entry)
-    if (r.ok) await setLastUsed(r.item.id)
+    const r = editing ? await updateAddress(userId, seed.addressId, entry) : await addAddress(userId, entry)
+    if (r.ok) await setLastUsed(userId, r.item.id)
     if (!alive.current) return
     setSaving(false)
     if (r.ok) { onSaved(r.item); return }
@@ -258,7 +258,7 @@ export default function AddressEditor({ lang, open, step, pickerOpen, seed, redu
   const remove = async () => {
     if (deleting) return
     setDeleting(true)
-    const r = await deleteAddress(seed.addressId)
+    const r = await deleteAddress(userId, seed.addressId)
     if (!alive.current) return
     setDeleting(false)
     setConfirmDel(false)
@@ -320,7 +320,7 @@ export default function AddressEditor({ lang, open, step, pickerOpen, seed, redu
                       <Button variant="text" title={t('eateryDeliveryLocRemove', lang)} onPress={() => set({ coords: null })} accessibilityLabel={t('eateryDeliveryLocRemoveA11y', lang)} />
                     </View>
                   ) : <Text style={s.note}>{t('eateryDeliveryLocateNote', lang)}</Text>}
-                  <Text style={s.note}>{t('eateryDeliveryPrivacy', lang)}</Text>
+                  <Text style={s.note}>{t(auto ? 'eateryAutoPrivacy' : 'eateryDeliveryPrivacy', lang)}</Text>
                 </>
               )}
               {step === 3 && (
@@ -345,7 +345,7 @@ export default function AddressEditor({ lang, open, step, pickerOpen, seed, redu
                   <Field label={t('eateryAddrDirections', lang)} value={draft.directions} onChange={v => set({ directions: v })} max={ADDRESS_DIRECTIONS_MAX} reg={reg.directions} multiline
                     onFocusField={focusField} onBlurField={onBlurField} placeholder={t('eateryAddrDirectionsPlaceholder', lang)} autoCapitalize="sentences" />
                   <Field label={t('eateryAddrPhone', lang)} value={draft.phone} onChange={v => { setPhoneTried(false); set({ phone: v }) }} max={PHONE_INPUT_MAX} reg={reg.phone}
-                    onFocusField={focusField} onBlurField={onBlurField} onBlurValue={phoneBlur} hint={t('eateryAddrPhoneHint', lang)} autoCapitalize="none"
+                    onFocusField={focusField} onBlurField={onBlurField} onBlurValue={phoneBlur} hint={t(auto ? 'eateryAutoAddrPhoneHint' : 'eateryAddrPhoneHint', lang)} autoCapitalize="none"
                     error={phoneBad ? t('eateryAddrPhoneInvalid', lang) : null}
                     inputProps={{ keyboardType: 'phone-pad', textContentType: 'telephoneNumber', autoComplete: 'tel', importantForAutofill: 'yes' }} />
                   {editing && <Button variant="text" icon="trash-outline" title={t('eateryDeliveryClear', lang)} onPress={() => { setSaveErr(null); setConfirmDel(true) }} style={s.del} />}

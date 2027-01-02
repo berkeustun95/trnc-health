@@ -1,6 +1,7 @@
-import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
-import { Ionicons } from '@expo/vector-icons'
+import { View, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import Text, { useLargeText } from '../ui/ScaledText'
 import { colors } from '../../constants/theme'
+import ModuleIcon from '../ui/ModuleIcon'
 import { t } from '../../constants/i18n'
 import { GRID_COLUMNS, GRID_LABEL_HEIGHT, GRID_LABEL_LINE_HEIGHT } from '../../constants/homeModules'
 import { TILE_FONT_MANROPE } from '../../constants/flags'
@@ -65,7 +66,7 @@ export const TINTS = {
 //   never change a row's height and the grid keeps one rhythm in all nine locales. An
 //   override that could set its own lineHeight would be an override that could push one
 //   tile taller than its neighbours — the thing the fixed box exists to prevent.
-export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_COLUMNS}%`, trailing, labelOverride }) {
+export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_COLUMNS}%`, trailing, labelOverride, selected }) {
   // Falls back to `standard`, which is the one that still exists — an older fallback
   // named `service`, a key the two-family rewrite removed, so an unknown tint would have
   // crashed on `tint.bg` instead of degrading to teal.
@@ -79,35 +80,39 @@ export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_C
   // grows with the CAPPED scale only, so at normal text size the row height is unchanged.
   const { width: screenW, fontScale } = useWindowDimensions()
   const cap      = labelCap(screenW)
+  const boxH     = Math.ceil(GRID_LABEL_HEIGHT * Math.min(fontScale, cap))
+  // Large text: one more line and a box that can grow, or a name that measures a hair too wide ends in "…".
+  const extra    = useLargeText() ? 1 : 0
   return (
     <TouchableOpacity
       style={[s.tile, { width }]}
       onPress={() => onPress(mod)}
       activeOpacity={0.7}
       accessibilityRole="button"
+      accessibilityState={selected === undefined ? undefined : { selected }}
       // The RESOLVED label, not mod.labelKey: a screen reader must announce the tile a
       // sighted user is looking at, and on the grid that is the partner's full phrase.
       accessibilityLabel={subKey ? `${t(labelKey, lang)}, ${t(subKey, lang)}` : t(labelKey, lang)}
     >
       <View style={[s.icon, { backgroundColor: tint.bg }]}>
-        <Ionicons name={mod.icon} size={24} color={tint.fg} />
+        <ModuleIcon mod={mod} size={24} color={tint.fg} />
       </View>
       {/* The edit sheet's check/pin marker. A render prop rather than a boolean, so this
           file never learns what a pin is — it only knows something may sit on the icon. */}
       {trailing}
-      <View style={[s.labelBox, { height: Math.ceil(GRID_LABEL_HEIGHT * Math.min(fontScale, cap)) }]}>
+      <View style={[s.labelBox, extra ? { height: 'auto', minHeight: boxH } : { height: boxH }]}>
         <Text
           style={[s.label, labelOverride && {
             fontSize: labelOverride.size,
             lineHeight: GRID_LABEL_HEIGHT / lines,
           }]}
-          numberOfLines={subKey ? 1 : lines}
+          numberOfLines={(subKey ? 1 : lines) + extra}
           maxFontSizeMultiplier={cap}
         >
           {t(labelKey, lang)}
         </Text>
         {!!subKey && (
-          <Text style={s.sub} numberOfLines={1} maxFontSizeMultiplier={cap}>{t(subKey, lang)}</Text>
+          <Text style={s.sub} numberOfLines={1 + extra} maxFontSizeMultiplier={cap}>{t(subKey, lang)}</Text>
         )}
       </View>
     </TouchableOpacity>

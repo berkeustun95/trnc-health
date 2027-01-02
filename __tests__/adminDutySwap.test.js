@@ -101,6 +101,16 @@ test('unknown refusal code falls back to the generic line with the code', async 
   expect(mockInvoke).not.toHaveBeenCalled()
 })
 
+test('a lost answer: error shown, no admin-push, and the list re-reads what the roster says now', async () => {
+  mockRpc.admin_swap_duty = { data: null, error: { message: 'Network request failed' } }
+  await openSheet()
+  mockTables.duty_list = [{ ...mockTables.duty_list[0], name: 'Beta Pharmacy (saved)' }]
+  await pickAndConfirm()
+  await screen.findByText(E('adminSwapErrGeneric').replace('{error}', 'Network request failed'))
+  expect(mockInvoke).not.toHaveBeenCalled()
+  await screen.findByText('Beta Pharmacy (saved)')
+})
+
 test('coords_missing shows the no-pin warning', async () => {
   mockRpc.admin_swap_duty = OK(true)
   await openSheet()

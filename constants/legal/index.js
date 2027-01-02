@@ -87,7 +87,21 @@ import TERMS_TR   from './terms.tr.js'
 // Bumped 2026-11-19 -> 2026-12-06 for Events social ("Gidiyorum" / "I'm going": what is saved, Planlarım, up to three reminders,
 // count shown from 3 and never names, 30-day deletion) and the share-count sentence widened to any shared content.
 // Own notice text. Terms unchanged. Wording is a proposal until Berke approves.
-export const LEGAL_VERSION = '2026-12-06'
+// Bumped 2026-12-06 -> 2026-12-15 for Canlı Skor follow (teams and matches followed, the match-only push address, sending
+// records, retention) and the push delivery services (Expo, Apple, Google). Own notice text. Terms unchanged.
+// Bumped 2026-12-15 -> 2026-12-21 for the anonymous welcome-screen and notification counts (onboarding_events: 90 days, the Android test
+// answers 180, 20261315). Own notice text. Terms unchanged.
+// Bumped 2026-12-21 -> 2026-12-28 for enquiries to a real-estate partner (what is stored, what is passed on, the partner as an
+// independent controller, 90-day deletion of the personal fields). Own notice text. Terms unchanged.
+// Bumped 2026-12-28 -> 2026-12-28.2 (shipped the same day as Döveç's 2026-12-28; the .2 keeps the notice key distinct, so phones that
+// dismissed the Döveç notice today are still told) for automatic WhatsApp orders:
+// contact details sent to the restaurant via Meta, held ≤ 2 h; send/delivery/confirm times; admins see which account
+// sent an automatic order (W1–W8). Own notice text. Terms unchanged. Must sort after every LEGAL_VERSION already
+// shipped: 2026-12-28 is the live Döveç version.
+// Bumped 2026-12-28.2 -> 2027-01-01 for the walking line: our server rounds the walker's position to about 10 m, and HeiGIT says it
+// keeps full requests for up to 7 days. Own notice text. Terms unchanged. Set the real go-live day before merge.
+// Also carries saved delivery addresses kept per account (and the last pick-up number kept on the phone); both are in the notice text.
+export const LEGAL_VERSION = '2027-01-01'
 
 // Which i18n key the policy-updated notice shows for each LEGAL_VERSION. A version with no entry falls back
 // to 'policyUpdatedBody' in components/PolicyUpdateNotice.js.
@@ -95,6 +109,11 @@ export const POLICY_NOTICE_BODY_KEY = {
   '2026-11-18': 'policyUpdatedBody',
   '2026-11-19': 'policyUpdatedBodyV20261119',
   '2026-12-06': 'policyUpdatedBodyV20261206',
+  '2026-12-15': 'policyUpdatedBodyV20261215',
+  '2026-12-21': 'policyUpdatedBodyV20261221',
+  '2026-12-28': 'policyUpdatedBodyV20261228',
+  '2026-12-28.2': 'policyUpdatedBodyV20261229',
+  '2027-01-01': 'policyUpdatedBodyV20270101',
 }
 // Student Hub's terms came in with 2026-09-20 (profiles, affiliation, messaging). A signed-in,
 // non-guest account whose recorded terms_version is older — or NULL, i.e. never recorded — is
@@ -110,6 +129,12 @@ export const needsStudentHubTerms = terms => terms == null || terms < STUDENT_HU
 // LEGAL_VERSION, so a floor above it would re-ask forever) and must sit above any LEGAL_VERSION that lacks 9.7.
 export const MARKETPLACE_TERMS_MIN = '2026-11-11'
 export const needsMarketplaceTerms = terms => terms == null || terms < MARKETPLACE_TERMS_MIN
+
+// Event rules for organisers (events organiser, "İşletmeni bağla"): written to profiles.organiser_terms_version by
+// accept_organiser_terms() on the first successful link. Fixed, not LEGAL_VERSION. No rules page is published yet: the
+// link screen shows the sentence without a link until one exists. Raise this to re-ask everyone after a wording change.
+export const ORGANISER_TERMS_VERSION = '2026-12-17'
+export const needsOrganiserTerms = (at, version) => at == null || version == null || version < ORGANISER_TERMS_VERSION
 
 // Locales with a translated body. NOT a hand-kept list — derived from what is actually
 // imported, so adding a body is one import and one map entry and this follows.

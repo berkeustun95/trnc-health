@@ -703,44 +703,793 @@
       "clearedBy": "Berke, 2026-12-12: \"#768 may ship to production hidden, so admin-s4's production OTA isn't blocked. KTFF_FOLLOW_LIVE stays false.\" Cleared AS HIDDEN, flag off: proven by the flag-off test in __tests__/liveScoresFollow.test.js and flag-off screenshots. Going visible is a separate flag flip with its own hold, only after a real push has reached a guest and a signed-in account on Berke's phone."
     },
     {
+      "pr": 797,
+      "commit": "01e9569c12768dcd41c4d4509a6c36047f4788bb",
+      "what": "Canlı Skor: a yes to the follow prompt turns on match notifications only, never the duty alert, the Friday note or another push. Dark behind KTFF_FOLLOW_LIVE",
+      "since": "2026-12-15",
+      "cleared": true,
+      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
+    },
+    {
+      "pr": 796,
+      "commit": "c7957d0385f23d35ebd37b9a2e731c4ca6adc425",
+      "what": "Canlı Skor follow: match pushes for customer and admin accounts only. A partner account's saved match-only push address is cleared on launch and never registered again (one column, only when saved); ktff-follow-push skips other roles. Dark behind KTFF_FOLLOW_LIVE",
+      "since": "2026-12-15",
+      "cleared": true,
+      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
+    },
+    {
       "pr": 773,
       "commit": "553915588caaa11dd7d6c9337f05fda8bebcbf85",
       "what": "Canlı Skor follow: dismissible one-line hint above Fikstür (Takımına dokun, takip et); renders only when KTFF_FOLLOW_LIVE is on (dark behind it)",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 771,
       "commit": "b40fbb2bc63b6c06d0f7aff3627933d03b0a8123",
       "what": "Canlı Skor follow: a follower with no push token is counted (ktff_follow_runs.no_token, outcome no_token), shown amber (warning, no admin push) in Data jobs and no longer holds the 15-minute gate open; a match-only push token on ktff_follow_settings (push_token, push_lang); one Expo message per token per match per kind; migration 20261283 + ktff-follow-push function + admin Data jobs warning chip (dark behind KTFF_FOLLOW_LIVE). Release step order: apply 20261283 FIRST (supabase-migrate, production-db approval), THEN scripts/fn-deploy.sh ktff-follow-push --go; the function before the migration would write a column and an outcome the database does not have yet",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 770,
       "commit": "74306e7504e1cd833c28fce57e2e6fc726f7cd91",
       "what": "Canlı Skor follow: a follow saves a push token for this account when none is on the server, Takip warns and offers a fix when it cannot (client only; dark behind KTFF_FOLLOW_LIVE)",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 776,
       "commit": "e58307ee70027325e7c95e1c5194fe4c57e5ad4f",
       "what": "Canlı Skor follow needs an account, database half: migration 20261285 makes guest sessions unable to add a follow or change the push switch (INSERT/UPDATE policies add NOT is_anonymous_session()) and deletes existing guest follow rows; dark behind KTFF_FOLLOW_LIVE, no app or edge-function change. Release step order: guest-row probe (Berke's go) first, then apply 20261285 (supabase-migrate, production-db approval); ktff-follow-push needs no deploy",
       "since": "2026-12-13",
-      "cleared": false,
-      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 775,
       "commit": "2e92c2ffb4d7c390b8c05d6a61471de5c43405a7",
       "what": "Canlı Skor: following needs an account (app half): a guest's star or bell opens the sign-in sheet, sign-up returns to the same league, week and tab, Takip invites guests to sign in, the guest mirror and claim code is removed, a signed-in launch re-registers the match-only token (dark behind KTFF_FOLLOW_LIVE)",
       "since": "2026-12-13",
+      "cleared": true,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
+    },
+    {
+      "pr": 795,
+      "commit": "9b59033029a52a1e4d195e000748da724b8cb8ca",
+      "what": "Privacy policy for Canlı Skor follow (teams and matches, match-only push address, sending records, legal basis, retention) and push delivery via Expo, Apple and Google; LEGAL_VERSION 2026-12-15 + policy-updated notice in 9 languages. docs/ publishes on merge, web/ by web:deploy, in-app copy by OTA",
+      "since": "2026-12-15",
+      "cleared": true,
+      "clear": "Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
+    },
+    {
+      "pr": 800,
+      "commit": "df248bb4b4d4f349e62139fab7c3a8e2f7e62dcd",
+      "what": "Canlı Skor follow switched on for everyone (KTFF_FOLLOW_LIVE true): star, bell, Takip tab, 1-hour reminder and result pushes",
+      "since": "2026-12-15",
+      "cleared": true,
+      "clear": "Only after the phone check on the final Preview (S20 + iPhone), the plain rundown, and Berke's go on the named commit. Fill in the 8 placeholders above in the same commit, then set cleared to true. Anchor = the flag commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
+    },
+    {
+      "pr": 807,
+      "commit": "d3b2bab6e949e41a362befae1ce27ec3efb783f5",
+      "what": "Events 1A: search, Ücretsiz and the 05:00 date rule (switched off by flag)",
+      "since": "2026-12-17",
+      "cleared": true,
+      "clear": "Only after Berke has seen 1A on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #807's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit."
+    },
+    {
+      "pr": 823,
+      "commit": "b2eb61c822521ad7b6765cf6f464a8f7bea8fcd7",
+      "what": "Events organiser slice 1: My events, My place, Link your place, admin organiser settings and place tools (switched off by EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-17",
+      "cleared": true,
+      "clear": "Only after Berke has seen slice 1 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #823's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke's production go for the Events 1A/1B/1C release from main 0c13ab48 plus this hold-clear commit: rides along switched off (EVENTS_ORGANISER_LIVE false + the my_event_access() server switch). Clearing does not switch it on."
+    },
+    {
+      "pr": 810,
+      "commit": "2898df6e17f87401bfeebea8f3da0e6fa2ea4aba",
+      "what": "Events 1B: Popüler + Yeni eklenenler, the \"+N tarih\" date list, nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "Only after Berke has seen 1B on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #810's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit."
+    },
+    {
+      "pr": 811,
+      "commit": "0e68c28ff11005af491ff4f3bcda2be097590470",
+      "what": "Events 1C: Şimdi on the Keşfet map, tap fix (event wins over a partner logo or bubble under it), nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "GO-LIVE CONDITION (Berke, 2026-12-18): 1C does NOT go live until a real iPhone has done the Şimdi tap test (icon, red tag, partner logo next to a pin) AND the two-finger map turn on a live event, on Preview, and Berke reports it passed. The merge is allowed without it; go-live is not. Then Berke's go for a production release that carries it, on the named commit; then set cleared to true in a PR. Anchor = #811's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit.",
+      "iphoneCondition": "MET (Berke, in chat 18 Dec 2026): tap test on combined Preview 5afb1489 (iOS 01a288e2-b776-7490, Android 01a288e2-b776-725b, from 1f222163) with the Preview-only sample event: icon, red Şimdi tag, partner logo beside it, whole-island pin, two-finger turn, all passed on iPhone and S25. Not tested (accepted by Berke for this release): a real live event on iPhone, small phones, large text."
+    },
+    {
+      "pr": 827,
+      "commit": "2e65ee38e73e432048e30efb58467ed72d9c8a65",
+      "what": "Preview-only sample Şimdi event for map tap tests (Hakkında switch \"Örnek Şimdi etkinliği (test)\", memory only, IS_PREVIEW_BUILD gate; never in the store app)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "Does nothing in production (IS_PREVIEW_BUILD gate, proven by __tests__/sampleLiveEvent.test.js). Clears with Berke's go for the production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #827's code commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke's production go for the Events 1A/1B/1C release from main 0c13ab48 plus this hold-clear commit: rides along Preview-only (IS_PREVIEW_BUILD gate; the production preflight refuses any appVariant). Clearing does not switch it on."
+    },
+    {
+      "pr": 830,
+      "commit": "d8662c6b7e8c3481ff74195c52a1531c6e183cc7",
+      "what": "Events organiser slice 2: the add/edit form (poster crop, venue, price, photos, autosave, age sheets, genre and artists rows; switched off by EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "Only after Berke has seen slice 2 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #830's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 833,
+      "commit": "d5f6f58dac5fbe8bd8f9a98b6f91e959511f6da0",
+      "what": "Events organiser slice 2 polish: genre sheet picks on tap, artist Tamam beside the field, Preview-only E1/E2 test buttons in Hakkında, C1 tester warning removed, text-field sheets lift above the Android keyboard (switched off by EVENTS_ORGANISER_LIVE; E1/E2 buttons gated on IS_PREVIEW_BUILD)",
+      "since": "2026-12-19",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 835,
+      "commit": "90e83a2bbf006ab7c553e0ee5aa9885226692647",
+      "what": "Events organiser slice 3: send for review, Gonderildi and Duzeltme istendi screens, brake and no-spots sentences, edit a live event, cancel, Kopyala, row status lines, Preview-only state switches in Hakkinda (the screens are switched off by EVENTS_ORGANISER_LIVE; the state switches are gated on IS_PREVIEW_BUILD, not on EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-19",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 837,
+      "commit": "8d64a4b39c32eb1ea3a96deca1a175d87e32eac7",
+      "what": "Events 2A: admin Events search on every tab, Approved by date (upcoming then past), Gizlenen tab, Gizle/Göster switch (admin only, no schema change, no push)",
+      "since": "2026-12-20",
+      "cleared": true,
+      "clear": "Only after Berke has seen 2A on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 841,
+      "commit": "fb070fae293cdfa22977f912acea37a6655a35f9",
+      "what": "Events organiser slice 3 follow-up: the cancel confirm shows Etkinliği iptal et in full (stacked full-width buttons, dismiss \"Vazgeç\"), and the Hakkında sheet scrolls so every Preview-only test switch sits above the Android navigation bar (screens switched off by EVENTS_ORGANISER_LIVE; About sheet scroll applies to every build)",
+      "since": "2026-12-20",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 846,
+      "commit": "cd12d11e4672a36495973cf2216888c7b7b4362a",
+      "what": "Events organiser slice 4: admin review screens (dark: organiser flag off)",
+      "since": "2026-12-20",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 848,
+      "commit": "a6cf3e8d8612f54800de6b39b3106673fdbf07c4",
+      "what": "Events organiser slice 4 follow-up: review alert opens the list, admin Home row, small fixes (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 852,
+      "commit": "5c4436e1ced79637b6ff0e257ba2508b4d0d8b1e",
+      "what": "Privacy policy 2026-12-21: the welcome-screen and notification counts and the app update pop-up counts (in-app text EN/TR) and the policy-updated note in 9 languages",
+      "since": "2026-12-21",
+      "cleared": true,
+      "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 858,
+      "commit": "54107fe85e590b27b8e59b2857274a0d58f25722",
+      "what": "Feel pass A1: Duyurular and duty pharmacies open on the last saved list, update line in 9 languages, new placeholders, reduce motion",
+      "since": "2026-12-21",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #858's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 854,
+      "commit": "feb1bcb7325816f7088e95ea0e24c91617614e53",
+      "what": "Android 13+: onboarding Screen 2 asks the phone's own notification question (direct_* counters), the note after a no in 9 languages, one second offer 24 h or more after a direct no, one shared notification request helper",
+      "since": "2026-12-21",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #854's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 857,
+      "commit": "f771c42e78cc0f2cab86e7f05fce5ba4a54028d4",
+      "what": "Events organiser: dark status bar icons on the form, fix request and sent screens (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 863,
+      "commit": "1799727b80b80b586aeb01259475e0cdb798f593",
+      "what": "Feel pass tap areas: favourites sheet buttons (Bitti, Kutuyu temizle, Otomatik sırala) and dropdown pills take a 44 dp tap; looks unchanged",
+      "since": "2026-12-22",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 864,
+      "commit": "52e1766dff090e34ec6ade4ea91dce4b80266d04",
+      "what": "Feel pass: weekend picks row in Profile flips from its label (consent switches unchanged)",
+      "since": "2026-12-22",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 865,
+      "commit": "d850d88c47eeb1be9e61a2e80f308cc4958e7c1b",
+      "what": "Feel pass C: bounce + haptic (favourites pin, Canlı Skor team follow, Oli send) and icon crossfade (bell, star, mic, pin badge); off with reduce motion",
+      "since": "2026-12-22",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 866,
+      "commit": "4fa569726e04f59e8c4e2c7f0545b046d9f87493",
+      "what": "Feel pass D: Nöbetçi Eczaneler card opens its full address on tap, other cards dim; Ara/Yol tarifi unchanged",
+      "since": "2026-12-22",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 868,
+      "commit": "deebd35629bbde286fbb3c3aa40cd5857bb02f4b",
+      "what": "Feel pass audit fixes: Emlak filters in a Filtreler sheet (applies on Uygula), favourites picker grouped under the Tüm hizmetler headings",
+      "since": "2026-12-22",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 872,
+      "commit": "ad86d9a100b1ca93170df4e4243dedac35a905c5",
+      "what": "Feel pass Fiyat fixes: ar/fa range dash, price sheet at large text, £1.25M, full values grouped per language",
+      "since": "2026-12-23",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 874,
+      "commit": "441c01291b30fc0f7e29dd7e1d826e94410e032c",
+      "what": "Admin Partners tab: Döveç gets its on/off switch once DOVEC_PARTNER_LIVE is true (no visible change while dark)",
+      "since": "2026-12-24",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 897,
+      "commit": "d996e2d990f36e3a5924b3628964217f95701280",
+      "what": "Nöbetçi: the 'turn on location' box scrolls with the list and its button wraps, so it can no longer hide the pharmacies (Sağlık Tesisleri uses the same row)",
+      "since": "2026-12-26",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-26",
+      "clearedBy": "Berke, 2026-12-26: \"I checked #897 myself on ADA Preview ... All fine.\" and \"GO for #897\", for Preview ac9c8749 @ ce572cef, merged as 2157f476."
+    },
+    {
+      "pr": 883,
+      "commit": "82395d9f33484ea10bf2d827adf9246be7373b41",
+      "what": "Etkinliklerim: the Organizatör adın sheet lifts above the Android keyboard (organiser screens, EVENTS_ORGANISER_LIVE off)",
+      "since": "2026-12-24",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 877,
+      "commit": "63b08a6c675b22ff21803914e35396b349856d8a",
+      "what": "Policy-updated notice: body scrolls so the buttons stay reachable at large text",
+      "since": "2026-12-24",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 878,
+      "commit": "24f3ff31aea4efe56cf6be7aa5b91bcf54934eab",
+      "what": "Döveç go-live: DOVEC_PARTNER_LIVE on (flag flip, both files, tests for the live state)",
+      "since": "2026-12-24",
+      "cleared": true,
+      "clear": "Only on Berke's go-live go for Döveç, after his Preview check and the store forms.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 929,
+      "commit": "da988e97fe503660cba9066fb76f0c3dc43c068e",
+      "what": "Privacy policy: enquiries to Döveç Group + one combined policy-updated notice, LEGAL_VERSION 2026-12-28",
+      "since": "2026-12-27",
+      "cleared": true,
+      "clear": "Döveç launch day only: after Berke's go on the policy text and the notice. Then set cleared to true in a PR. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 931,
+      "commit": "29635dcf5d6279b6a096883d760f3093fb354ec8",
+      "what": "Döveç Emlak entry row: the Döveç logo in place of the generic building icon (title and subtitle unchanged)",
+      "since": "2026-12-28",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, 2026-12-28: \"Logo looks good on 01a2bb6f. Go: merge #931 once every check is green, and clear its hold in a PR.\""
+    },
+    {
+      "pr": 923,
+      "commit": "cb4e493af92d0d16d711e183f20b3f7e00b5392d",
+      "what": "Admin More: preview and developer shortcuts in one closed section at the bottom (admin only)",
+      "since": "2026-12-27",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
+    },
+    {
+      "pr": 921,
+      "commit": "6313b2ae63ff0bff4edbab79708905d6e6a24705",
+      "what": "Etkinliklerim Geçmiş: past, cancelled, removed and hidden organiser events show their poster (private copy, else public) (organiser screens, EVENTS_ORGANISER_LIVE off)",
+      "since": "2026-12-27",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
+    },
+    {
+      "pr": 885,
+      "commit": "04b95acd67631e4c9d6ec531c201608513bea21f",
+      "what": "Check-ins: the first-check-in name sheet lifts above the Android keyboard (live module). Ships on its own after Döveç, not in the 4 Jan release.",
+      "since": "2026-12-24",
+      "cleared": true,
+      "clearedOn": "2026-12-29",
+      "clearedBy": "Berke, in chat 2026-12-29: \"Check-in sheet on iPhone: works\", clear #885 and #933. Tried on ADA Preview 674f3415 (iOS 01a2bcc9-fc15-714c)",
+      "clear": "Only after Berke has seen it on a phone video or Preview and says go in chat."
+    },
+    {
+      "pr": 915,
+      "commit": "9070b688ae35e32a1057c216626b35c188504ba3",
+      "what": "Automatic WhatsApp orders, app part: Sepetim send through ADA for signed-in customers of switched-on restaurants, status rows + WhatsApp fallback, admin Automatic orders tab, privacy 2026-12-29 (placeholder date; 2026-12-28 is Döveç's live version) + notice",
+      "since": "2026-12-27",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (incl. the admin tab and the Supabase logs check) and says go in chat. LEGAL_VERSION must be set to the real ship day first.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
+    },
+    {
+      "pr": 916,
+      "commit": "5590c161e7b3c9542d0292d86fbd5fec5c6e91fe",
+      "what": "Admin Order summary tab for automatic WhatsApp orders (stacked on PR 915; needs migration 20261333 applied and the wa-cost function deployed).",
+      "since": "2026-12-27",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. The privacy line W7 (admins see which account sent each automatic order: name, masked email, restaurant, time; 30 days) must be published BEFORE migration 20261333 is applied: the admin read works without the app.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
+    },
+    {
+      "pr": 924,
+      "commit": "822732f41211c3a8077fec217f91d0b1623c5834",
+      "what": "Admin Orders: one Orders tool in More, a Home tile, new and stuck WhatsApp orders in Needs you (admin only)",
+      "since": "2026-12-27",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 882,
+      "commit": "9d8d7522d24532ab6dffb5b4396c0132ff485106",
+      "what": "Yurtlar partner card no longer disappears when an Emlak answer arrives late (slow connection)",
+      "since": "2026-12-24",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 901,
+      "commit": "36145de4652d4ab171de9d2318214beecee3db60",
+      "what": "Admin Events: every tab in event-date order; started-but-running events under Upcoming",
+      "since": "2026-12-26",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Not in the 4 Jan Döveç release; ships right after. Only after Berke has seen it on Preview (after 4 Jan) and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 905,
+      "commit": "21cb99a5298ad40cd789bb8744635d5bc49e21fe",
+      "what": "Keşfet map: number circles fit Android's marker picture instead of being cut at the edge (Android only)",
+      "since": "2026-12-26",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 933,
+      "commit": "195d2d6ff1210cfa621657a52c9bc493d896088e",
+      "what": "Check-in name sheet (follow-up to #885): scrolls under a fixed button, lifts above the iPhone keyboard, first tap counts on the place page",
+      "since": "2026-12-28",
+      "cleared": true,
+      "clearedOn": "2026-12-29",
+      "clearedBy": "Berke, in chat 2026-12-29: \"Check-in sheet on iPhone: works\", clear #885 and #933. Tried on ADA Preview 674f3415 (iOS 01a2bcc9-fc15-714c)",
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Clear together with or before #885's hold."
+    },
+    {
+      "pr": 886,
+      "commit": "a5a08bd688fca851424557db45db4d9a0ba69ce6",
+      "what": "Elegance pass 1: one spacing scale (Nöbetçi, Etkinlikler, Yeme & İçme, Emlak, Keşfet)",
+      "since": "2026-12-24",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 938,
+      "commit": "3a85e0326824d901b0698c8549e54ad00ead4ebf",
+      "what": "Keşfet rows: cards 160 wide so the next one shows on small iPhones (follow-up to #886)",
+      "since": "2026-12-29",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #886's hold. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 888,
+      "commit": "9bacfa1ff9f198c1f0a1e6f5ae89f05cc0a77764",
+      "what": "Elegance pass 2: fewer boxes (Nöbetçi, Etkinlik detail, Profil for guests and customers); depends on #886",
+      "since": "2026-12-25",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 891,
+      "commit": "43fd28092311169a462b644ea7b1636191e674ae",
+      "what": "Colour discipline: teal plus one accent on Home, Emlak list and Profil (customers and guests)",
+      "since": "2026-12-25",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 939,
+      "commit": "ec6f01b5c387c2e731a1547d58bf53823554a092",
+      "what": "Keşfet rows: cards 152 wide so the next one shows on 360 wide Androids too (follow-up to #938)",
+      "since": "2026-12-29",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #938's hold. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 942,
+      "commit": "bbf645a82420eab7de3c7c39a57661b33b09c781",
+      "what": "Icon follow-up to #892: tilted Tadilat hammer; the duty drawing in the health directory and the help sheet; the tow truck on the towing company page",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 940,
+      "commit": "a4887bbb898b62aa9e40d3c13ce26438d61ed288",
+      "what": "New Home layout part 1 behind HOME_LAYOUT_LIVE (off); a location tap the OS ignores opens Settings",
+      "since": "2026-12-29",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 941,
+      "commit": "c26259631cff06437b1b15bf14957a935b33ff0e",
+      "what": "Language list scrolls on small phones (Profil and first-open screens)",
+      "since": "2026-12-29",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 892,
+      "commit": "f2b9d5d0a7ce6ea40439010deec64e35c3f40754",
+      "what": "Home icons: ADA's own line set for the 25 modules, one small picture each, today's icon as the fallback",
+      "since": "2026-12-25",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 893,
+      "commit": "6eb37623e1f69f067307696f3e41210345d97432",
+      "what": "Literata headings and the type scale on the audited screens (customers and guests)",
+      "since": "2026-12-25",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 906,
+      "commit": "099610de7da62119b7ff44b6c9ad71e60f5eec6b",
+      "what": "Literata on the remaining ADA headings: duty region and Emlak filter sheets, Profile section titles (customers), Ne yesem quiz, basket and order, three Home sheets, the Saglik title; smaller group titles in Tum hizmetler; towing icon in the towing list",
+      "since": "2026-12-26",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 943,
+      "commit": "810cccc42f7100991acc9f37c29234cc2929afb2",
+      "what": "Profil section titles 20 to 16 for customer accounts",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 947,
+      "commit": "ec5cf2f65fff900539d29a730388e6b406c7ff69",
+      "what": "Home three-tile row with a changeable third tile, behind HOME_LAYOUT_LIVE (off)",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 904,
+      "commit": "cedc9ea589c70ce51a3439428552d3ca2c6eef96",
+      "what": "Yeme & İçme list cards: the open/closed text is larger and on its own line at the bottom of every card",
+      "since": "2026-12-26",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 946,
+      "commit": "6ddf79cf90469c97ef9fdcd121024bca3affc013",
+      "what": "Profil sections as drop-downs, closed when the app opens, remembered until it is closed, with a summary on each row (customer accounts)",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 944,
+      "commit": "e63c996137876543e5a3289a529b63e708cb17ca",
+      "what": "Admin Pending changes tab: field names restored, so it opens when a request is waiting",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 907,
+      "commit": "aaa023d9da1cb6a57c086be8c0f0fe34b8b9859d",
+      "what": "Ne yesem? entry card on Yeme & Icme in Oli's dark teal (ADA's own card, not a partner's)",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 951,
+      "commit": "007ecb86873c1762ee35fce0a3b2038a5a2c9c8f",
+      "what": "Admin Pending changes tab: warning when an approve or reject does not save, error with retry when loading fails, no false changes",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 952,
+      "commit": "a9fb9648205ec139e074b75c68ccbd19333fa175",
+      "what": "Home screen reader fixes: Düzenle close button, title, pinned state and action buttons; slider partner closed text; biggest text on Home and in Düzenle: no lost words, growth limited to 1.3x, all of Düzenle scrolls (normal text size unchanged; live Home and Düzenle share these parts)",
+      "since": "2026-12-30",
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
+      "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 948,
+      "commit": "51fc9613239b9a2737fe190c805f463e63f9936f",
+      "what": "Check-in upgrade slice 1: weekly draw screens (Explore map card and pill, draw screens, Home winner card, admin page), off behind CHECKIN_DRAW_LIVE",
+      "since": "2026-12-30",
       "cleared": false,
-      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 953,
+      "commit": "321bfdc820c8521f34254e88eb1b8b63985f9f66",
+      "what": "Explore map: the near-me button sits higher so it no longer covers the Google logo",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 958,
+      "commit": "dd126149cb83695bb14748de705df604745a003e",
+      "what": "Home weather chip and weather sheet: moon instead of sun on clear nights, moon behind the cloud on partly cloudy nights",
+      "since": "2026-12-31",
+      "cleared": true,
+      "clearedOn": "2026-12-31",
+      "clearedBy": "Berke, in chat 2026-12-31: \"Decision: A, go now. Exact version: 40c48c5c\". Live as production update 09189c41 (cherry-picked copies of this change on top of ff4ff0d2).",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 959,
+      "commit": "6735c00d68dae8f81217d07bcd8a5ecf1f4a167f",
+      "what": "Night icon and night photo follow the real sunrise and sunset for the place the weather is for",
+      "since": "2026-12-31",
+      "cleared": true,
+      "clearedOn": "2026-12-31",
+      "clearedBy": "Berke, in chat 2026-12-31: \"Decision: A, go now. Exact version: 40c48c5c\". Live as production update 09189c41 (cherry-picked copies of this change on top of ff4ff0d2).",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 965,
+      "commit": "3f561db544691f5c335858b8ee524fd5c851284f",
+      "what": "Explore walking routes: the live line to the next stop uses the map service's new address (server function and routing script only, no app code)",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Release day, server first (Berke, 2027-01-01): walk-leg is deployed with his go (the deploy carries #966's rounding to about 10 m) and he has seen the line work, then the app and website privacy texts of #966 follow, each with his go. Set cleared to true in a PR with his go in chat for the app update. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 956,
+      "commit": "85240ec2ca251cd0808479bc7ca42cbd6164f5d4",
+      "what": "Explore map: every bottom card and panel sits above the Google logo and the map credit",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 962,
+      "commit": "dd1f5ac99be6e214c5fedd695fe3cb5560325e88",
+      "what": "Weekly draw (off): guardian and open-prize wording, link screens while the draw is off, child's code row in Profil, last-day time",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 966,
+      "commit": "0b717b8792bf1e46b7a257377239edfc5cee1d89",
+      "what": "Privacy policy 2027-01-01 and its notice: the walking line rounds the position to about 10 m; the basket remembers the last pick-up phone on the phone",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after Berke has seen the notice, the policy text and the basket on Preview and says go in chat for production. Release day, server first (Berke, 2027-01-01), each publish on his own go: the walk-leg deploy, then straight away a PR that sets the real date and moves the legal-pending files over docs/ and web/ (npm run ota refuses until then; merging it publishes docs/), the app update and web:deploy, then npm run legal:live. To release, set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 967,
+      "commit": "a7be849de55d415dc70f6f37c2fc1e7302a6903e",
+      "what": "Home: the district landmark photo at the top (switch HOME_LANDMARK_LIVE is off in production)",
+      "since": "2026-12-31",
+      "cleared": true,
+      "clearedOn": "2027-01-01",
+      "clearedBy": "Berke, in chat 2027-01-01: \"Decision: go. Exact version: 2a91bb51\". Live as production update d6d37afd (cherry-picked copies of this change on top of 40c48c5c, switch on).",
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 968,
+      "commit": "026e4209b87a6c4b3d79b9e30f5e823f016cfd88",
+      "what": "Weekly draw (off): child's name on the guardian prize card, draw on/off on the admin age checks",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 971,
+      "commit": "458660afa1359f3abfa329b90e80a450975399e9",
+      "what": "Food delivery: saved addresses belong to the signed-in account; a guest's move to the account that signs up within an hour; an account change resets the basket's address; the privacy text says so",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production (he confirmed the rules 2027-01-01). Goes out in the SAME app update as the privacy text (#966). Must be live before automatic orders are switched on, together with the fix for an account change while an order is being sent. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      },
+      {
+      "pr": 973,
+      "commit": "22665c5a2778d0b9be18dfaa594c63da7dee6ad1",
+      "what": "Admin tool \"History questions\" (off): see, edit, import, switch and delete the check-in questions and stories",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 972,
+      "commit": "18547c0c2eddade56f3de9825db055049be81f77",
+      "what": "Food delivery: WhatsApp no longer opens with the last person's order when the account changes while it is being sent",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Must be live before automatic orders are switched on, together with #971. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 976,
+      "commit": "9698ea2106a1ce4a9cf77f043f6eef467a9a29c1",
+      "what": "Food delivery: an order leaves the phone under the login of the person who tapped send, or not at all",
+      "since": "2027-01-02",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Must be live before automatic orders are switched on, together with #971 and #972. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }

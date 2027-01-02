@@ -5,11 +5,13 @@ import { Ionicons } from '@expo/vector-icons'
 import { t } from '../constants/i18n'
 import { formatPrice, eateryListMode, eateryItemOptions } from '../constants/eatery'
 import { QUIZ_GENERAL, quizSteps, quizToggle, quizMatch, quizSideOrderable, quizBasketSummary, quizBarPartner } from '../constants/eateryQuiz'
-import { colors, font, type, radii, space, elevation, press, motion, TAP } from '../constants/theme'
+import { colors, font, type, scale, radii, space, elevation, press, motion, TAP } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { ScreenHeader, Card, Button, RemoteImage, haptic, PageCanvas } from './ui'
 import { EateryLogo, eateryImageUrl } from './EateryBits'
 import { QtyStepper, DishOptionsSheet, OrderBar } from './EateryOrder'
 import { partnerContactNumbers, getBasket, changeQty, setLine, lineKey, dishQty, dishKeys, getLastAdded } from '../utils/eateryBasket'
+import { BG_DARK as OLI_TEAL } from './home/redesign/OliBar'
 import { subscribe } from '../utils/eateryBasketCore'
 
 // ─── Yeme-İçme: "Ne yesem?" (dish finder) ───────────────────────────────────
@@ -31,18 +33,21 @@ export function PartnerQuizBanner({ lang, partnerName, onPress }) {
   )
 }
 
+// ADA's own helper among the restaurants: Oli's dark teal, never a white partner card (Berke, 2026-12-26).
 export function QuizEntryCard({ lang, count, onPress }) {
   const title = t('eateryQuizCardTitle', lang)
   const body = t('eateryQuizCardBody', lang).replace('{n}', () => String(count))
   return (
-    <Card onPress={onPress} accessibilityLabel={`${title}. ${body}`} padding={space[12]}>
+    <Card onPress={onPress} accessibilityLabel={`${title}. ${body}`} padding={space[12]} tone={OLI_TEAL}>
       <View style={st.entry}>
-        <Image source={require('../assets/oli-button.png')} style={st.mascot} resizeMode="contain" accessibilityIgnoresInvertColors />
+        <View style={st.oliBox}>
+          <Image source={require('../assets/oli-button.png')} style={st.oli} resizeMode="contain" accessibilityIgnoresInvertColors />
+        </View>
         <View style={st.entryText}>
-          <Text style={st.entryTitle}>{title}</Text>
+          <Text style={[st.entryTitle, headingFace(lang)]}>{t('eateryQuizCardTitle', lang)}</Text>
           <Text style={st.entryBody}>{body}</Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        <Ionicons name="chevron-forward" size={18} color="#fff" />
       </View>
     </Card>
   )
@@ -210,7 +215,8 @@ function ResultCard({ entry, lang, canOrder, phone, basket, reduce, scoped, onPr
       {sides.length > 0 && (
         <Expand open={showSides} reduce={reduce}>
           <View style={st.side}>
-            <Text style={st.sidesTitle} accessibilityRole="header">{t('eateryQuizSidesTitle', lang)}</Text>
+            {/* French "accompagnement" must stay whole at the largest text size. */}
+            <Text style={[st.sidesTitle, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.6} accessibilityRole="header">{t('eateryQuizSidesTitle', lang)}</Text>
             {sides.map((line, k) => (
               <SideRow key={sideItems[k].id} item={sideItems[k]} text={line} qty={dishQty(basket, sideItems[k].id)} orderable={sideOk[k]} hasOpts={eateryItemOptions(sideItems[k]).length > 0} lang={lang}
                 onToggle={() => toggleSide(sideItems[k])} phone={phone} />
@@ -313,7 +319,7 @@ export function QuizPage({ lang, open, rows, reduce, scoped = false, config = QU
     <Animated.View collapsable={false} style={[StyleSheet.absoluteFill, { transform: [{ translateX: slide }] }]} accessibilityViewIsModal>
       <PageCanvas>
       <SafeAreaView style={st.page} edges={['top']}>
-        <ScreenHeader lang={lang} title={t('eateryQuizCardTitle', lang)} onBack={goBack} />
+        <ScreenHeader lang={lang} title={t('eateryQuizCardTitle', lang)} onBack={goBack} adaHeading />
         <View style={st.progress}>
           <Dots step={step} total={total} />
           {!!cur && (
@@ -327,7 +333,7 @@ export function QuizPage({ lang, open, rows, reduce, scoped = false, config = QU
             <>
               <View style={st.qRow}>
                 <Image source={require('../assets/oli-button.png')} style={st.qMascot} resizeMode="contain" accessibilityIgnoresInvertColors />
-                <Text ref={headRef} style={st.question} accessibilityRole="header">{t(cur.q, lang)}</Text>
+                <Text ref={headRef} style={[st.question, headingFace(lang)]} accessibilityRole="header">{t(cur.q, lang)}</Text>
               </View>
               {!!cur.hint && (
                 <Text style={[st.hint, capHit && st.hintHit]} accessibilityLiveRegion="polite">{t(cur.hint, lang)}</Text>
@@ -349,7 +355,7 @@ export function QuizPage({ lang, open, rows, reduce, scoped = false, config = QU
             </>
           ) : (
             <>
-              <Text ref={headRef} style={[st.question, { flex: 0 }]} accessibilityRole="header">{t('eateryQuizResultTitle', lang)}</Text>
+              <Text ref={headRef} style={[st.question, { flex: 0 }, headingFace(lang)]} accessibilityRole="header">{t('eateryQuizResultTitle', lang)}</Text>
               {!!result && result.dishes.length === 0 ? (
                 <View style={st.empty}>
                   <Ionicons name="restaurant-outline" size={44} color={colors.textSecondary} />
@@ -400,15 +406,16 @@ export function QuizPage({ lang, open, rows, reduce, scoped = false, config = QU
 
 const st = StyleSheet.create({
   entry:      { flexDirection: 'row', alignItems: 'center', gap: space[12] },
-  // 72 / 88 are content-driven, not tokens: Oli's artwork is mostly padding (72 box = ~25x48 visible), the photo box fits a 3-line dish name.
-  mascot:     { width: 72, height: 72 },
   banner:     { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: space[8], paddingVertical: space[4], paddingLeft: space[8], paddingRight: space[12], borderRadius: radii.sm, backgroundColor: colors.primaryLight },
   bannerMascot:{ width: 56, height: 56 },   // the artwork is mostly padding: a 44 box shows a ~15x29 figure
   bannerText: { flex: 1, ...type.small, color: colors.primaryDark },
   bannerLead: { fontFamily: font.semibold },
   entryText:  { flex: 1 },
-  entryTitle: { ...type.rowTitle, color: colors.textPrimary },
-  entryBody:  { ...type.small, color: colors.textSecondaryOnPage, marginTop: 2 },
+  entryTitle: { ...scale.name, color: '#fff' },
+  entryBody:  { ...scale.small, color: '#fff', marginTop: 2 },
+  // Content-driven, not tokens. The PNG is mostly empty border: a 96pt picture in a 44x72 window shows Oli at about 42x82, a little over the top.
+  oliBox:     { width: 44, height: 72, alignItems: 'center', justifyContent: 'center' },
+  oli:        { width: 96, height: 96 },
   page:       { flex: 1 },
   progress:   { flexShrink: 0, zIndex: 1, paddingHorizontal: space[16], paddingTop: space[4], paddingBottom: space[12], gap: space[8] },
   dots:       { flexDirection: 'row', gap: space[4] },

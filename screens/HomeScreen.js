@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
 import { useScrollMemory, forgetScroll } from '../utils/scrollMemory'
 import FilterDropdown from '../components/FilterDropdown'
 import { searchMatch } from '../utils/searchFold'
@@ -18,7 +18,7 @@ import { t } from '../constants/i18n'
 // banner would quietly stay green on a broken roster.
 import { DUTY_FRESH, DUTY_PARTIAL } from '../utils/dutyStatus'
 import { MODULE_FLAGS, HOME_V2_LIVE } from '../constants/flags'
-import { REDESIGN, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES } from '../constants/redesign'
+import { REDESIGN, HOME_LAYOUT, HOME_LANDMARK, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES, CHECKIN_DRAW } from '../constants/redesign'
 import { loadEateryPartners, EATERY_GATES } from '../utils/loadEateryPartners'
 import HomeTopBar from '../components/home/HomeTopBar'
 import HomeHero from '../components/home/HomeHero'
@@ -27,6 +27,7 @@ import OliRow from '../components/home/OliRow'
 import ModuleGrid from '../components/home/ModuleGrid'
 import LiveStrip from '../components/home/LiveStrip'
 import FavouritesRow from '../components/home/FavouritesRow'
+import DrawWinnerCard from '../components/checkins/DrawWinnerCard'
 import FavouritesEditSheet from '../components/home/FavouritesEditSheet'
 import HomeListBottomSlot from '../components/ads/HomeListBottomSlot'
 import { HOME_MODULES } from '../constants/homeModules'
@@ -35,8 +36,8 @@ import { withTimeout } from '../utils/withTimeout'
 import { nextStripRotation } from '../utils/stripSlides'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { readStripDismissals, addStripDismissal } from '../utils/stripDismissals'
-import { resolveFavourites } from '../constants/homeFavourites'
-import { loadUsage, loadPins, savePins, recordModuleOpen, loadCustomiseCardDone, markCustomiseCardDone } from '../utils/moduleUsage'
+import { resolveFavourites, resolveThirdTile } from '../constants/homeFavourites'
+import { loadUsage, loadPins, savePins, loadThirdTile, saveThirdTile, recordModuleOpen, loadCustomiseCardDone, markCustomiseCardDone } from '../utils/moduleUsage'
 import { SPECIALTIES_BY_TYPE } from '../constants/specialties'
 import {
   haversineKm, isOpenNow, uvLevel, weatherIcon, weatherLabelKey, isAvailableToday, coarseCoord,
@@ -44,11 +45,16 @@ import {
 import BackButton from '../components/BackButton'
 import LocationOffRow from '../components/LocationOffRow'
 import RedesignHero, { heroHeight, heroNeedsCompact } from '../components/home/redesign/RedesignHero'
+import HomeTopRow from '../components/home/redesign/HomeTopRow'
+import { LandmarkPhoto, LandmarkStrip, LANDMARK_STRIP_AFTER } from '../components/home/redesign/HomeLandmark'
+import { resolveLandmark } from '../constants/homeLandmark'
+import CityLine from '../components/home/redesign/CityLine'
 import OliBar, { OLI_BAR_H } from '../components/home/redesign/OliBar'
 import { weatherPhoto, isNightNow } from '../constants/weatherPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { useSafeAreaInsets, useSafeAreaFrame } from 'react-native-safe-area-context'
-import { DutyTile, EmergencyTile, StripSlider, dutyTileNeedsRoom, TILE_H, TILE_H_ALERT, GAP as WIDGET_GAP } from '../components/home/redesign/Widgets'
+import { DutyTile, EmergencyTile, StripSlider, dutyTileNeedsRoom, trioMetrics, TILE_H, TILE_H_ALERT, TRIO_H_ALERT, GAP as WIDGET_GAP } from '../components/home/redesign/Widgets'
+import ThirdTile from '../components/home/redesign/ThirdTile'
 import ServicePanels, { FavouritePanel, PAGE_INSET } from '../components/home/redesign/ServicePanels'
 import { CustomiseCard, ServicesHeader, AllServicesButton } from '../components/home/redesign/HomeServices'
 import DuyurularBanner from '../components/home/redesign/DuyurularBanner'
@@ -60,9 +66,10 @@ import { useTabBarFootprint, RemoteImage, PageCanvas, ScreenHeader } from '../co
 import { FADE_H } from '../components/ui/FloatingTabBar'
 import { unplacedLiveModules, duplicatePlacements, visibleServiceIds, moduleById, ON_HOME_TOP } from '../constants/homeGroups'
 // Facility-list redesign (S3) — renderFacilityList() only.
-import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleScreen, OnPhotoLabel } from '../components/ui'
+import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleIcon, ModuleScreen, OnPhotoLabel } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { category as CAT, type as TYPE, radii, elevation } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 
 const TYPE_ICON_MAP = {
   pharmacy: { lib: 'ion', name: 'medkit' },
@@ -182,6 +189,7 @@ const HOME_TESTER_UNLOCK = withMarketplace(EHLIYET ? TESTER_EHLIYET_UNLOCK : TES
 // does not reshuffle on a dismissal or a Home remount, and advanced once so the NEXT launch leads with the next
 // partner. Any storage failure counts as rotation 0.
 const STRIP_ROTATION_KEY = 'ada.stripRotation'
+const STRIP_LINE_AFTER = 4   // new Home layout: scroll past this and the status strip shows its hairline
 let rotationRead = null
 function sessionRotation() {
   if (!rotationRead) {
@@ -263,6 +271,7 @@ export default function HomeScreen({
   onShowCars,
   onShowMarketplace,
   onShowEatery,
+  menuOpen = false,      // App's side menu, light and drawn over Home: the clock icons go dark
   overlayOpen = false,   // App-level sheets over Home (Oli, language, about, tutorial, city ask): the strip slider holds still
   onOpenEateryPartner,
   onShowEsim,
@@ -288,14 +297,19 @@ export default function HomeScreen({
   // ─── Redesign (feat/redesign) ───────────────────────────────────────────────
   dutySummary = null,     // { loaded, error, status, count, until } from App.js's roster read
   onRetryDuty,
+  session,                 // with onOpenDraw: the weekly draw winner card
+  onOpenDraw,
   onOpenExploreTab,       // the Keşfet tile switches to the Keşfet tab
   onShowWalkingRoutes,    // Keşfet tab, opened in routes mode
   onShowLiveScores,       // Canlı Skor (LIVE_SCORES_LIVE gates the tile in constants/homeGroups.js)
+  followUserId = null,      // the signed-in user whose Canlı Skor follows fill the third tile; null for a guest
   liveScoresTester = false, // a score editor sees the tile before the flag flips (App.js asks is_score_editor)
   tourChip = false,       // Onboarding v2 "Tura başla": App.js decides (new users, no other prompt up)
   tourChipArmed = false,  // @trnc_tour_chip is set (even while the chip waits behind another prompt)
   onStartTour,
   onDismissTourChip,
+  liveRegion,          // region of a really live location, else null/undefined (city line)
+  onHubShown,          // App floats the Oli bubble and narrows the tab bar only while the hub itself shows
 }) {
   const tabFootprint = useTabBarFootprint()
   const insets = useSafeAreaInsets()
@@ -349,10 +363,16 @@ export default function HomeScreen({
   const [favIds, setFavIds]           = useState([])
   const [favPins, setFavPins]         = useState([])
   const [favUsage, setFavUsage]       = useState({})
+  const [thirdId, setThirdId]         = useState(null)   // HOME_LAYOUT: the resolved third tile, null until read
   const [favEditOpen, setFavEditOpen] = useState(false)
   // null until the disk read resolves, so the card never flashes in after first paint.
   const [customiseDone, setCustomiseDone] = useState(null)
   const stripPaused = weatherOpen || favEditOpen || searchOpen || overlayOpen === true   // Home's own overlays: the slider holds still under them
+  const hubShown = !showFacilityList && !allServicesOpen && !searchOpen
+  useLayoutEffect(() => {
+    onHubShown?.(hubShown)
+    return () => onHubShown?.(true)
+  }, [hubShown])
 
   // Global hub search
   const [globalQuery, setGlobalQuery]       = useState(snap?.globalQuery ?? '')
@@ -404,11 +424,13 @@ export default function HomeScreen({
   // A miss is a graceful no-op, never a crash: .maybeSingle() returns
   // {data: null, error: null} on zero rows — it does NOT throw — so a hero pointing at a
   // place that has since been un-published simply does nothing when tapped.
-  async function openPlaceById(id) {
+  async function openPlaceById(id, stillWanted = null) {
     if (!id) return
     const { data } = await supabase.from('places')
       .select(PLACE_COLS).eq('id', id).eq('status', 'active').maybeSingle()
+    if (stillWanted && !stillWanted()) return false   // the user closed the sheet while it loaded
     if (data) onSelectExplorePlace(data)
+    return !!data
   }
 
   // ─── Bugün ADA'da — resolve once per mount ────────────────────────────────
@@ -500,12 +522,14 @@ export default function HomeScreen({
   useEffect(() => {
     if (!HOME_V2_LIVE || showFacilityList) return
     let alive = true
-    Promise.all([loadUsage(), loadPins(), loadCustomiseCardDone()]).then(([usage, pins, done]) => {
+    Promise.all([loadUsage(), loadPins(), loadCustomiseCardDone(), HOME_LAYOUT ? loadThirdTile() : null]).then(([usage, pins, done, stored]) => {
       if (!alive) return
       setCustomiseDone(done)
       setFavUsage(usage)
       setFavPins(pins)
-      setFavIds(resolveFavourites({ pins, usage, visible: visibleIds }))
+      const third = HOME_LAYOUT ? resolveThirdTile({ id: stored, visible: visibleIds }) : null
+      setThirdId(third)
+      setFavIds(resolveFavourites({ pins, usage, visible: visibleIds, exclude: third }))
     })
     return () => { alive = false }
   }, [showFacilityList, visibleIds])
@@ -524,14 +548,18 @@ export default function HomeScreen({
     moduleHandlers[mod.id]?.()
   }
 
-  function saveFavourites(pins) {
+  function saveFavourites(pins, third = null, thirdTouched = false) {
     setFavEditOpen(false)
     setFavPins(pins)
     savePins(pins)
+    if (HOME_LAYOUT) {
+      setThirdId(third)
+      if (thirdTouched) saveThirdTile(third)
+    }
     // Re-resolve immediately. This is NOT the shuffle the mount-only rule forbids — it is
     // the direct result of the user pressing Bitti, and a row that ignored an edit until
     // the next launch would read as the edit having failed.
-    setFavIds(resolveFavourites({ pins, usage: favUsage, visible: visibleIds }))
+    setFavIds(resolveFavourites({ pins, usage: favUsage, visible: visibleIds, exclude: third }))
   }
 
   // The strip's `action` is a plain descriptor, never a closure — the resolver has no
@@ -1049,7 +1077,7 @@ export default function HomeScreen({
   function renderAllServices() {
     return (
       <>
-        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} />
+        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} adaHeading />
         <ScrollView key="all" {...allMem} showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAGE_INSET, paddingTop: 8, paddingBottom: tabFootprint + FADE_H + 8 }}>
           <ServicePanels lang={lang} onPress={openModule} unlocked={homeUnlocked} />
@@ -1064,50 +1092,103 @@ export default function HomeScreen({
     const showVeles = VELES && !hideHeaderActions && switches.velesbit !== false
     const compact = showVeles && heroNeedsCompact(frame.height, insets.bottom)
     const heroH = heroHeight(insets.top, compact)
-    const tileH = dutyTileNeedsRoom(dutySummary) ? TILE_H_ALERT : TILE_H
+    const tileH = dutyTileNeedsRoom(dutySummary) ? (HOME_LAYOUT ? TRIO_H_ALERT : TILE_H_ALERT) : TILE_H
+    const trio = HOME_LAYOUT ? trioMetrics(frame.width) : null
     const cur = weatherData?.current
     const wxPhoto = cur ? weatherPhoto(cur.symbol, isNightNow(weatherData)) : null
+    const landmark = HOME_LANDMARK ? resolveLandmark(region, isNightNow(weatherData)) : null
+    // Blocks the two layouts show in different places, each written once.
+    const veles = showVeles && (
+      <View style={{ marginTop: VELES_BANNER_GAP }}>
+        <VelesBanner lang={lang} onPress={() => openVeles(lang)} />
+      </View>
+    )
+    // Duyurular: no tile, a banner (Berke 2026-10-11). Nothing at all for production users
+    // until the flag flips; dev and ADA Preview show it (constants/redesign.js DUYURULAR).
+    const duyurular = DUYURULAR && (
+      <View style={{ marginTop: WIDGET_GAP }}>
+        <DuyurularBanner lang={lang} onPress={onShowDuyurular} />
+      </View>
+    )
+    const strip = (
+      <View style={{ marginTop: WIDGET_GAP }}>
+        <StripSlider slides={stripSlides} loading={stripLoading} lang={lang}
+          paused={stripPaused} onPress={handleStripPress} onDismiss={dismissStripItem} />
+      </View>
+    )
+    // One prompt at a time: hidden while the tour chip is armed (@trnc_tour_chip).
+    const customise = (
+      <>
+        {customiseDone === false && !tourChipArmed && (
+          <CustomiseCard lang={lang}
+            onOpen={() => { markCustomiseCardDone(); setCustomiseDone(true); setFavEditOpen(true) }}
+            onDismiss={() => { markCustomiseCardDone(); setCustomiseDone(true) }} />
+        )}
+      </>
+    )
     return (
       <>
-        <SplashStatusBar style={overCanvas ? 'dark' : 'light'} />
+        <SplashStatusBar style={landmark && !overCanvas && !menuOpen ? landmark.bar : HOME_LAYOUT || overCanvas ? 'dark' : 'light'} />
         {/* keyed: Tüm hizmetler swaps in at the same tree position, and an unkeyed ScrollView would be
             reused with that page's offset */}
-        <ScrollView key="hub" {...hubMem} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        <ScrollView key="hub" {...hubMem} bounces={!landmark} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
           scrollEventThrottle={32}
           onScroll={e => {
             hubMem.onScroll(e)
             const y = e.nativeEvent.contentOffset.y
-            const over = y > heroH - 12
+            // New layout without a photo: "over" only means something has scrolled under the status strip.
+            const over = y > (landmark ? LANDMARK_STRIP_AFTER : HOME_LAYOUT ? STRIP_LINE_AFTER : heroH - 12)
             if (over !== overCanvas) setOverCanvas(over)
+            if (HOME_LAYOUT) return   // no Oli bar to pause
             const oli = y < heroH + (showVeles ? VELES_BANNER_BLOCK_H : 0) + 16 + OLI_BAR_H
             if (oli !== oliOnScreen) setOliOnScreen(oli)
           }}
           contentContainerStyle={{ paddingBottom: tabFootprint + FADE_H + 8 }}>
-          <RedesignHero region={region} lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
-            onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef}
-            onOpenPlace={openPlaceById} weatherData={weatherData} onOpenWeather={() => setWeatherOpen(true)}
-            weatherRef={weatherRef} compact={compact} />
-
+          {!!landmark && <LandmarkPhoto landmark={landmark} />}
+          {HOME_LAYOUT ? (
+            <HomeTopRow lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
+              onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef}
+              landmark={landmark} onOpenPlace={openPlaceById} />
+          ) : (
+            <RedesignHero region={region} lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
+              onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef}
+              onOpenPlace={openPlaceById} weatherData={weatherData} onOpenWeather={() => setWeatherOpen(true)}
+              weatherRef={weatherRef} compact={compact} />
+          )}
           <View style={s.rBelow}>
-            {showVeles && (
-              <View style={{ marginTop: VELES_BANNER_GAP }}>
-                <VelesBanner lang={lang} onPress={() => openVeles(lang)} />
-              </View>
+            {HOME_LAYOUT ? (
+              <>
+                {strip}
+                <View style={{ marginTop: WIDGET_GAP }}>
+                  <CityLine lang={lang} region={region} liveRegion={liveRegion} locationDenied={locationDenied}
+                    onEnableLocation={onEnableLocation} weatherData={weatherData}
+                    onOpenWeather={() => setWeatherOpen(true)} weatherRef={weatherRef} />
+                </View>
+              </>
+            ) : (
+              <>
+                {veles}
+                {!hideHeaderActions && (
+                  <View style={{ marginTop: 16 }}>
+                    <OliBar lang={lang} onPress={onOpenOli} active={oliOnScreen} barRef={searchRef} />
+                  </View>
+                )}
+              </>
             )}
-            {!hideHeaderActions && (
-              <View style={{ marginTop: 16 }}>
-                <OliBar lang={lang} onPress={onOpenOli} active={oliOnScreen} barRef={searchRef} />
-              </View>
-            )}
-
-            <View ref={dutyBannerRef} collapsable={false} style={s.rWidgets}>
+            <View ref={dutyBannerRef} collapsable={false} style={[s.rWidgets, trio && { gap: trio.gap }]}>
               <View style={s.rCol}>
-                <DutyTile summary={dutySummary} lang={lang} onPress={onShowDutyList} onRetry={onRetryDuty} height={tileH} />
+                <DutyTile summary={dutySummary} lang={lang} onPress={onShowDutyList} onRetry={onRetryDuty} height={tileH} trio={trio} />
               </View>
               <View style={s.rCol}>
-                <EmergencyTile lang={lang} onPress={onShowEmergency} height={tileH} />
+                <EmergencyTile lang={lang} onPress={onShowEmergency} height={tileH} trio={trio} />
               </View>
+              {!!trio && (
+                <View style={s.rCol}>
+                  <ThirdTile mod={byId.get(thirdId)} lang={lang} onPress={openModule} height={tileH} trio={trio} userId={followUserId} />
+                </View>
+              )}
             </View>
+            {CHECKIN_DRAW && !!onOpenDraw && <DrawWinnerCard session={session} lang={lang} onOpen={onOpenDraw} />}
 
             {/* Onboarding v2: below the Nöbetçi/Acil tiles (Berke: nothing pushes them down), gone after
                 one tap (either target). */}
@@ -1117,25 +1198,7 @@ export default function HomeScreen({
               </View>
             )}
 
-            {/* Duyurular: no tile, a banner (Berke 2026-10-11). Nothing at all for production users
-                until the flag flips; dev and ADA Preview show it (constants/redesign.js DUYURULAR). */}
-            {DUYURULAR && (
-              <View style={{ marginTop: WIDGET_GAP }}>
-                <DuyurularBanner lang={lang} onPress={onShowDuyurular} />
-              </View>
-            )}
-
-            <View style={{ marginTop: WIDGET_GAP }}>
-              <StripSlider slides={stripSlides} loading={stripLoading} lang={lang} paused={stripPaused}
-                onPress={handleStripPress} onDismiss={dismissStripItem} />
-            </View>
-
-            {/* One prompt at a time: hidden while the tour chip is armed (@trnc_tour_chip). */}
-            {customiseDone === false && !tourChipArmed && (
-              <CustomiseCard lang={lang}
-                onOpen={() => { markCustomiseCardDone(); setCustomiseDone(true); setFavEditOpen(true) }}
-                onDismiss={() => { markCustomiseCardDone(); setCustomiseDone(true) }} />
-            )}
+            {HOME_LAYOUT ? <>{customise}{duyurular}{veles}</> : <>{duyurular}{strip}{customise}</>}
             <ServicesHeader lang={lang} onEdit={() => setFavEditOpen(true)} onSeeAll={() => setAllServicesOpen(true)} />
             <FavouritePanel ids={favIds} modules={byId} lang={lang} onPress={openModule} />
             <AllServicesButton lang={lang} count={visibleIds.filter(id => !ON_HOME_TOP.has(id)).length} onPress={() => setAllServicesOpen(true)} />
@@ -1146,12 +1209,19 @@ export default function HomeScreen({
           </View>
         </ScrollView>
 
-        {/* The solid strip under the status bar once the photo is gone. */}
-        {overCanvas && <View pointerEvents="none" style={[s.rStatusStrip, { height: insets.top }]} />}
+        {/* The solid strip under the status bar once the photo is gone. The new layout without a landmark
+            photo: the strip is always there, and its hairline shows only once content is under it. With one: it fades in on scroll. */}
+        {landmark ? (
+          <LandmarkStrip key="landmark" shown={overCanvas} style={[s.rStatusStrip, { height: insets.top }]} />
+        ) : (HOME_LAYOUT || overCanvas) && (
+          <View testID="home-status-strip" pointerEvents="none"
+            style={[s.rStatusStrip, !overCanvas && s.rStatusStripRest, { height: insets.top }]} />
+        )}
 
         <WeatherSheet visible={weatherOpen} weatherData={weatherData} lang={lang} locale={locale}
           photo={wxPhoto?.source} onClose={() => setWeatherOpen(false)} />
         <FavouritesEditSheet visible={favEditOpen} pins={favPins} usage={favUsage} visibleIds={visibleIds}
+          third={HOME_LAYOUT ? thirdId : undefined}
           lang={lang} onSave={saveFavourites} onClose={() => setFavEditOpen(false)} />
       </>
     )
@@ -1297,7 +1367,7 @@ export default function HomeScreen({
       return (
         <View style={fr.sheet}>
           <View style={fr.top}>
-            <OnPhotoLabel textStyle={fr.title} numberOfLines={0} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
+            <OnPhotoLabel style={fr.titlePill} textStyle={[fr.title, headingFace(lang)]} numberOfLines={0} maxFontSizeMultiplier={1.25} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
             <OnPhotoLabel style={fr.sub} numberOfLines={0}>{t('medIntroSub', lang)}</OnPhotoLabel>
             <View style={fr.search}>
               <Feather name="search" size={18} color={colors.textSecondary} />
@@ -1348,7 +1418,7 @@ export default function HomeScreen({
               <Text style={[fr.chipText, langFilter && fr.chipTextOn]}>{t('myLang', lang)}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={fr.chip} onPress={() => onShowDutyList?.()} accessibilityRole="button">
-              <Ionicons name="medkit-outline" size={14} color={colors.textSecondary} />
+              <ModuleIcon mod={moduleById('duty')} size={14} color={colors.textSecondary} />
               <Text style={fr.chipText}>{t('chipDutyPharmacies', lang)}</Text>
               <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -1373,7 +1443,9 @@ export default function HomeScreen({
                   accessibilityRole="button"
                 >
                   <View style={[fr.dutyIcon, rosterOk && { backgroundColor: CAT.health.bg }]}>
-                    <Ionicons name={rosterOk ? 'medkit-outline' : 'alert-circle-outline'} size={20} color={CAT.health.ink} />
+                    {rosterOk
+                      ? <ModuleIcon mod={moduleById('duty')} size={20} color={CAT.health.ink} />
+                      : <Ionicons name="alert-circle-outline" size={20} color={CAT.health.ink} />}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[fr.dutyTitle, !rosterOk && { color: colors.dangerInk }]}>
@@ -1915,6 +1987,7 @@ const s = StyleSheet.create({
   // so the strip sits on it with no band; only the hairline marks where content scrolls under.
   rStatusStrip: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.pageTop,
                   borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
+  rStatusStripRest: { borderBottomWidth: 0 },
   rBelow:       { paddingHorizontal: PAGE_INSET },
   rWidgets:     { flexDirection: 'row', gap: 12, marginTop: 12 },
   rCol:         { flex: 1 },
@@ -2092,6 +2165,8 @@ const fr = StyleSheet.create({
   sheet:      { flex: 1, marginHorizontal: -16 },
   top:        { flexShrink: 0, paddingHorizontal: 16, paddingTop: 20 },
   title:      { ...TYPE.pageTitle, color: '#FFFFFF' },
+  // Russian takes two lines on a 360pt phone; full pill ends would clip its second line.
+  titlePill:  { borderRadius: radii.card },
   sub:        { marginTop: 6 },
   search:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, minHeight: 48, paddingLeft: 14, paddingRight: 2,
                 backgroundColor: colors.card, borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder },

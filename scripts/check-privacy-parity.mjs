@@ -4,6 +4,7 @@
 //   npm run privacy:check              # fail on drift  (web:deploy, ota)
 //   npm run privacy:check -- --warn    # report, exit 0 (pre-push)
 //   npm run privacy:check -- --self    # prove every failure path is reachable
+//   npm run privacy:check -- --release # also fail while a public copy waits in legal-pending/ (ota)
 //
 // ─── READ THIS BEFORE TRUSTING A GREEN RUN ──────────────────────────────────
 //
@@ -37,13 +38,18 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLIVE_STALE } from './lib/legal-claims.mjs'
+import { GOLIVE_STALE, publicCopy, waitingCopies, pendingProblem, pendingProblems, baseProblem, sha256, releaseProblems } from './lib/legal-claims.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
+const PUB = publicCopy(ROOT, 'docs/privacy.html')
+const WEB = publicCopy(ROOT, 'web/privacy.html')
+const WAITING = waitingCopies(ROOT)
+const NOT_YET = 'nothing yet: moved into place by the release-day PR'
+
 const COPIES = [
-  { label: 'docs/privacy.html',      path: 'docs/privacy.html',      publishes: 'GitHub Pages, on `git push`',      extract: s => s },
-  { label: 'web/privacy.html',       path: 'web/privacy.html',       publishes: '`npm run web:deploy`',             extract: s => s },
+  { label: PUB, path: PUB, publishes: PUB.startsWith('docs/') ? 'GitHub Pages, on `git push`' : NOT_YET, extract: s => s },
+  { label: WEB, path: WEB, publishes: WEB === 'web/privacy.html' ? '`npm run web:deploy`' : NOT_YET, extract: s => s },
   // MOVED 2026-09-12 out of screens/LegalScreen.js, where it was a 13KB template literal
   // inside a screen component. Repointed in the same commit as the move: this extract
   // THROWS rather than returning empty when the literal is absent, so a forgotten repoint
@@ -81,7 +87,7 @@ const LEGAL_BODIES = [
   'constants/legal/privacy.en.js', 'constants/legal/privacy.tr.js',
   'constants/legal/terms.en.js',   'constants/legal/terms.tr.js',
   'docs/privacy.html',             'docs/terms.html',
-  'web/privacy.html',
+  'web/privacy.html',              ...WAITING,
 ]
 // MŞ29454 — the TRNC company number, as UTF-8 bytes.
 const COMPANY_NO_BYTES = Buffer.from('4d c59e 32 39 34 35 34'.replace(/ /g, ''), 'hex')
@@ -140,17 +146,38 @@ const MARKERS = [
   { key: 'deleted content purge',  re: /permanently removed 30 days later/i,
     why: 'the nightly purge (20261050): soft-deleted reviews/questions/messages go after 30 days' },
   { key: 'walking-path processor', re: /sent to our server, which asks openrouteservice \(run by HeiGIT/i,
-    why: 'the live walking leg: HeiGIT sees our server only, and keeps ~1 km in its logs' },
-  // Delivery (Sepetim), 2026-10-22: address and location travel only inside the user's own WhatsApp message.
-  { key: 'delivery address WhatsApp-only', re: /the name you give the address, your delivery address, the phone number you add for the delivery, your directions for the courier and the map pin: they go only to the restaurant/i,
-    why: 'the address, its name, directions and pin never reach create_eatery_order or eatery_orders' },
-  { key: 'delivery book on-phone',         re: /save up to 10 delivery addresses, each with its name, map pin and optional phone number, in the app on your phone; ADA never sends them to us/i,
-    why: 'the address book (ada.eateryAddresses.v1) is AsyncStorage only; the Android Google backup caveat sits right after it' },
-  { key: 'delivery pin on-phone',          re: /The pin is added to your WhatsApp message to the restaurant as a map link and saved with that address on your phone\. It is not sent to us/i,
-    why: 'the map pin is built on the phone, put into the message and saved with the address; never sent to us' },
-  // Order status (Berke's approved text F1–F6, 2026-11-12): pick-up/delivery and status are stored; nothing else about delivery.
-  { key: 'order type stored',              re: /Whether you chose pick-up or delivery is saved with the order record, so that the restaurant can show you the right status\. Nothing else about the delivery reaches us/i,
-    why: 'F1: eatery_orders keeps pick-up/delivery only; the delivery details stay inside the WhatsApp message' },
+    why: 'the live walking leg: HeiGIT sees our server only' },
+  { key: 'walking-path rounding and retention', re: /our server rounds your position to about 10 m\. HeiGIT only sees our server, never your phone\. It says it keeps full requests for up to 7 days, and after that only coordinates rounded to about 1 km\./i,
+    why: 'walk-leg sends the start at 4 dp; HeiGIT transparency statement: full requests 7 days, then 2 dp' },
+  // Automatic WhatsApp orders (Berke's approved text W1–W5 2026-12-22, W7–W8 2026-12-27).
+  { key: 'order record holds no contact',  re: /The order record does not contain your name, phone number, address or note\./i,
+    why: 'W1: eatery_orders never holds the contact details' },
+  { key: 'order type stored',              re: /Whether you chose pick-up or delivery is saved with it, so that the restaurant can show you the right status\./i,
+    why: 'F1 as reworded by W1: eatery_orders keeps pick-up/delivery' },
+  { key: 'send order via Meta',            re: /ADA sends the order to the restaurant's WhatsApp for you, through Meta's WhatsApp Business service\. The message contains your order, the phone number you enter, your note and, for delivery, the name you give the address, the address itself, your directions for the courier and the map pin\./i,
+    why: 'W1: what leaves the phone, and through whom' },
+  { key: 'contact details 2 hours',        re: /We hold these contact details only until the message reaches the restaurant's phone, and never for more than 2 hours; then we delete them\. We also record whether and when the message was sent, delivered and confirmed by the restaurant\./i,
+    why: 'W1: the contact row purge and the send times' },
+  { key: 'own WhatsApp path',              re: /If you use “Send on WhatsApp” without trying “Send order” first, the order goes from your own WhatsApp and these contact details do not reach us\./i,
+    why: 'W1: the path where nothing reaches ADA' },
+  { key: 'delivery book on-phone',         re: /save up to 10 delivery addresses, each with its name, map pin and optional phone number, in the app on your phone\. ADA receives a saved address only when you send an order to it\./i,
+    why: 'the address book (ada.eateryAddressBooks.v2) is AsyncStorage only; the Android Google backup caveat follows' },
+  { key: 'address book per account',       re: /Each account has its own list on the phone: you see yours only while you are signed in, and it stays on the phone after you sign out\. If you use ADA as a guest, the addresses you save are deleted from the phone when you sign out\. If you go on to sign up or sign in instead, they move to the account that signs in within one hour\. After one hour they are deleted; if ADA is closed at that moment, they are deleted the next time it is opened\. Addresses saved before this update are not deleted when a guest signs out: they stay hidden on the phone for the next account that signs in\. On Android, like ADA's other app data, all saved addresses can be included in your phone's own Google backup and come back when you reinstall the app\./i,
+    why: 'eateryAddressCore.js: one book per account; enterUser / endGuest / MOVE_MS decide what a guest leaves behind' },
+  { key: 'pick-up phone on-phone',         re: /come back when you reinstall the app\. The same applies to the last phone number you enter for a pick-up order: the app keeps it on your phone so that it is filled in next time\./i,
+    why: 'ada.eateryPickupPhone.v1 is AsyncStorage only, under the same Google backup caveat' },
+  { key: 'delivery pin',                   re: /The pin is saved with that address on your phone\. When you tap “Send order”, it goes to the restaurant with your order as a map link; we delete it once the message reaches the restaurant's phone, and after 2 hours at the latest\./i,
+    why: 'W2' },
+  { key: 'Meta processes the message',     re: /Meta processes the message in order to deliver it\. We use the setting under which Meta keeps the message on its servers for no more than 1 hour\./i,
+    why: 'W3: processor and its retention' },
+  { key: 'contact details retention',      re: /at most 2 hours\. They are never part of the 30-day order record\./i,
+    why: 'W4: the retention line' },
+  { key: 'send purpose',                   re: /Send your order, phone number and delivery details to the restaurant you chose/i,
+    why: 'W5: the legal-basis row' },
+  { key: 'admins see the sender',          re: /ADA's administrators can see which ADA account sent each order that ADA sends for you \(the account name and a partly hidden e-mail address\).{0,400}\(30 days\)\. Your phone number and address are never shown there\./i,
+    why: 'W7: what the admin summary shows and how long' },
+  { key: 'admin purpose',                  re: /Let ADA's administrators see which account sent an automatic order/i,
+    why: 'W8: the legal-basis row' },
   { key: 'order status stored',            re: /If the restaurant updates the order, we save its status \(received, being prepared, on its way or ready, or cancelled with the reason\) and the time of each change\./i,
     why: 'F2: the status, cancel reason and change times on the order record' },
   { key: 'order push token',               re: /If you allow notifications for an order, we use your push token to tell you when the restaurant changes its status\. If you are not signed in, the token and your app language are saved with that order only and removed when the order is finished, or 12 hours after it was created at the latest\./i,
@@ -161,6 +188,15 @@ const MARKERS = [
     why: 'F5: the staff cookie and the per-device status audit' },
   { key: 'status change window',           re: /The restaurant can change an order's status for 12 hours after it was created\./i,
     why: 'F6: the 12-hour status window in the retention list' },
+  // The whole paragraph, word for word: both periods and "never your name" are the promise (onboarding_events, 20261315).
+  { key: 'onboarding counts',               re: /we count which steps of the welcome screens and which notification questions are shown, which buttons are tapped on them, and how people answer when ADA asks to send notifications\. We save only the step or answer, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier\. We use these counts to improve these screens\. They are deleted automatically after 90 days; the counts for one notification question we are testing on Android \(when it is shown and how it is answered\) are deleted after 180 days\./,
+    why: 'what is counted, what is saved, and the 90 / 180 days of the nightly purge' },
+  { key: 'update counts', re: /when ADA shows a pop-up about a new version of the app, we count that it was shown\. We save only whether the update was optional or required, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier\. We use these counts to check that the pop-ups work\. They are deleted automatically after 90 days\./,
+    why: 'app_update_events: tier, platform, version, time; 90-day purge (20261051)' },
+  { key: 'onboarding legal basis', re: /Count the steps and answers on the welcome and notification screens/,
+    why: 'the legal-basis row beside the paragraph' },
+  { key: 'update legal basis', re: /Count how often the app update pop-up is shown/,
+    why: 'the legal-basis row beside the paragraph' },
 ]
 
 // ── The field list is DERIVED from App.js PROFILE_COLUMNS, not typed here. A column
@@ -264,8 +300,10 @@ const GOLIVE_FLAG = 'studentHub'
 // asks the same question of the published URLs, and two copies of this list would drift
 // into a pair that reports something neither of them means. One owner.
 const GOLIVE_COPIES = [
-  { label: 'docs/privacy.html',              path: 'docs/privacy.html',              lang: 'en' },
-  { label: 'web/privacy.html',               path: 'web/privacy.html',               lang: 'en' },
+  { label: PUB,                              path: PUB,                              lang: 'en' },
+  // Still the public texts until the release-day move.
+  ...['docs/privacy.html', 'web/privacy.html'].filter(p => p !== PUB && p !== WEB).map(p => ({ label: p, path: p, lang: 'en' })),
+  { label: WEB,                              path: WEB,                              lang: 'en' },
   { label: 'constants/legal/privacy.en.js',  path: 'constants/legal/privacy.en.js',  lang: 'en' },
   { label: 'constants/legal/privacy.tr.js',  path: 'constants/legal/privacy.tr.js',  lang: 'tr' },
 ]
@@ -421,16 +459,27 @@ function loadGoLiveTexts() {
 // in the same commit, which is the review moment.
 const TR_PATH = 'constants/legal/privacy.tr.js'
 const TR_SENTENCES = [
-  { key: 'TR delivery data WhatsApp-only', text: 'Gel-al mı adrese teslim mi seçtiğiniz, restoranın size doğru durumu gösterebilmesi için sipariş kaydına eklenir. Teslimatla ilgili başka hiçbir bilgi bize ulaşmaz: adrese verdiğiniz ad, teslimat adresiniz, teslimatta aranacak kişi için eklediğiniz telefon numarası, kurye için yazdığınız adres tarifi ve harita konumu yalnızca WhatsApp mesajınızın içinde restorana gider.' },
+  { key: 'TR order opening',              text: 'Restorana gönderdiğiniz siparişler. Sipariş gönderdiğinizde,' },
+  { key: 'TR W1 orders',                    text: 'Sipariş kaydında adınız, telefon numaranız, adresiniz ve notunuz bulunmaz. Gel-al mı adrese teslim mi seçtiğiniz, restoranın size doğru durumu gösterebilmesi için kayda eklenir. “Siparişi gönder”e dokunduğunuzda ADA, siparişi sizin adınıza Meta\'nın WhatsApp Business hizmeti üzerinden restoranın WhatsApp\'ına gönderir. Mesajda siparişiniz, yazdığınız telefon numarası, notunuz ve adrese teslimde adrese verdiğiniz ad, adresiniz, kurye için yazdığınız adres tarifi ve harita konumu bulunur. Bu iletişim bilgilerini yalnızca mesaj restoranın telefonuna ulaşana kadar, en fazla 2 saat tutar, sonra sileriz. Mesajın gönderilip gönderilmediğini, ulaşıp ulaşmadığını, restoranın onaylayıp onaylamadığını ve bunların saatini de kaydederiz. Mesaj restoranın WhatsApp\'ında kalır. Önce “Siparişi gönder”i denemeden “WhatsApp ile gönder”i kullanırsanız sipariş kendi WhatsApp\'ınızdan gider ve bu iletişim bilgileri bize ulaşmaz. Tekrar yazmanız gerekmesin diye, her biri adı, harita konumu ve isteğe bağlı telefon numarasıyla birlikte en fazla 10 teslimat adresini telefonunuzda uygulamanın içinde kaydedebilirsiniz. Kayıtlı bir adres ADA\'ya yalnızca o adrese sipariş gönderdiğinizde ulaşır.' },
+  { key: 'TR W7 admins see sender',         text: 'ADA yöneticileri, ADA\'nın sizin adınıza gönderdiği her siparişin hangi ADA hesabından geldiğini (hesap adı ve kısmen gizlenmiş e-posta adresi), siparişle ve restorana ulaşıp ulaşmadığıyla birlikte görebilir. Bunu restoranlara ve müşterilere yardımcı olmak ve kötüye kullanımı önlemek için kullanırlar. Bu bilgi yalnızca sipariş kaydı kadar (30 gün) tutulur. Telefon numaranız ve adresiniz burada asla gösterilmez.' },
+  { key: 'TR W3 Meta',                      text: 'Siparişi sizin adınıza ADA gönderdiğinde, mesajı iletmek için Meta işler. Meta\'nın mesajı kendi sunucularında en fazla 1 saat tuttuğu ayarı kullanırız. Meta mesajı bulunduğunuz ülkenin dışında işleyebilir. Siparişi kendi WhatsApp\'ınızdan gönderirseniz, o mesaj ve telefon numaranız için WhatsApp\'ın kendi gizlilik politikası geçerlidir.' },
+  { key: 'TR W4 retention',                 text: 'Bir siparişin iletişim bilgileri (telefon numarası, adres, adres tarifi, harita konumu ve not) — mesaj restoranın telefonuna ulaşana kadar, en fazla 2 saat. 30 günlük sipariş kaydına hiç girmezler.' },
+  { key: 'TR W5 legal basis',               text: 'Siparişinizi, telefon numaranızı ve teslimat bilgilerinizi seçtiğiniz restorana göndermek — İstediğiniz siparişi iletmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası' },
+  { key: 'TR W8 legal basis',               text: 'ADA yöneticilerinin otomatik bir siparişi hangi hesabın gönderdiğini görmesini sağlamak — Restoranlara ve müşterilere destek olmak ve kötüye kullanımı önlemek için. Hukuki dayanak: Güvenilir ve kötüye kullanıma kapalı bir hizmetteki meşru menfaatimiz' },
   { key: 'TR order status stored',         text: 'Restoran siparişi güncellerse, siparişin durumunu (alındı, hazırlanıyor, yolda veya hazır ya da nedeniyle birlikte iptal edildi) ve her değişikliğin saatini kaydederiz.' },
   { key: 'TR order push token',            text: 'Bir sipariş için bildirimlere izin verirseniz, restoran sipariş durumunu değiştirdiğinde size haber vermek için anlık bildirim jetonunuzu kullanırız. Giriş yapmadıysanız jeton ve uygulama diliniz yalnızca o siparişle birlikte saklanır; sipariş tamamlandığında, en geç oluşturulmasından 12 saat sonra silinir.' },
   { key: 'TR verify page shows type+status', text: 'Ayrıca siparişin gel-al mı adrese teslim mi olduğunu ve güncel durumunu gösterir.' },
   { key: 'TR restaurant PIN cookie',       text: "Restoranlar: doğrulama sayfasında restoranınızın PIN'ini girdiğinizde, tekrar girmeniz gerekmesin diye o cihaza bir çerez kaydederiz ve bir siparişin durumunu hangi cihazın ne zaman değiştirdiğini kaydederiz. Çerez başka hiçbir amaçla kullanılmaz." },
   { key: 'TR status change window',        text: 'Restoran, siparişin durumunu oluşturulmasından sonraki 12 saat boyunca değiştirebilir.' },
-  { key: 'TR address book on-phone',      text: 'Tekrar yazmanız gerekmesin diye, her biri adı, harita konumu ve isteğe bağlı telefon numarasıyla birlikte en fazla 10 teslimat adresini telefonunuzda uygulamanın içinde kaydedebilirsiniz; ADA bunları bize göndermez.' },
   { key: 'TR change/delete in basket',    text: 'Her birini sepette istediğiniz zaman değiştirebilir veya silebilirsiniz.' },
-  { key: 'TR Android backup',             text: "Android'de, ADA'nın diğer uygulama verileri gibi, telefonunuzun kendi Google yedeğine dahil olabilir ve uygulamayı yeniden yüklediğinizde geri gelebilir." },
-  { key: 'TR delivery location bullet',   text: '• Teslimat konumu — adrese teslim için kapınızı haritada işaretlersiniz; haritayı kaydırmak konum izni gerektirmez. “Şu anki konumumu kullan”, izin verirseniz telefonunuzun konumunu yalnızca pini yerleştirmek için kullanır. Pin, restorana gönderdiğiniz WhatsApp mesajına harita bağlantısı olarak eklenir ve o adresle birlikte telefonunuzda saklanır. Bize gönderilmez.' },
+  { key: 'TR address book per account',   text: "Her hesabın telefonda kendi listesi vardır: listenizi yalnızca giriş yaptığınızda görürsünüz ve çıkış yaptığınızda liste telefonda kalır. ADA'yı misafir olarak kullanıyorsanız, kaydettiğiniz adresler çıkış yaptığınızda telefondan silinir. Bunun yerine kaydolmaya veya giriş yapmaya devam ederseniz, bir saat içinde giriş yapan hesaba taşınır. Bir saat geçince silinir; ADA o sırada kapalıysa bir sonraki açılışında silinir. Bu güncellemeden önce kaydedilmiş adresler misafir çıkış yaptığında silinmez: giriş yapan bir sonraki hesap için telefonda gizli olarak bekler." },
+  { key: 'TR Android backup',             text: "Android'de, ADA'nın diğer uygulama verileri gibi, kayıtlı adreslerin tümü telefonunuzun kendi Google yedeğine dahil olabilir ve uygulamayı yeniden yüklediğinizde geri gelebilir." },
+  { key: 'TR pick-up phone on-phone',      text: 'Gel-al siparişinde en son yazdığınız telefon numarası için de aynısı geçerlidir: bir sonraki siparişte hazır gelmesi için uygulama onu telefonunuzda saklar.' },
+  { key: 'TR delivery location bullet',   text: '• Teslimat konumu — adrese teslim için kapınızı haritada işaretlersiniz; haritayı kaydırmak konum izni gerektirmez. “Şu anki konumumu kullan”, izin verirseniz telefonunuzun konumunu yalnızca pini yerleştirmek için kullanır. Pin, o adresle birlikte telefonunuzda saklanır. “Siparişi gönder”e dokunduğunuzda siparişinizle birlikte harita bağlantısı olarak restorana gider; mesaj restoranın telefonuna ulaşınca, en geç 2 saat sonra sileriz.' },
+  { key: 'TR onboarding counts',           text: "Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adımların ve hangi bildirim sorularının gösterildiğini, bunlarda hangi düğmelere dokunulduğunu ve ADA bildirim izni istediğinde verilen yanıtları sayarız. Yalnızca adımı ya da yanıtı, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları bu ekranları iyileştirmek için kullanırız. 90 gün sonra otomatik olarak silinirler; Android'de denediğimiz bir bildirim sorusuna ait sayılar (sorunun gösterilmesi ve verilen yanıtlar) ise 180 gün sonra silinir." },
+  { key: 'TR update counts', text: "Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında bir pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler." },
+  { key: 'TR onboarding legal basis', text: "• Karşılama ve bildirim ekranlarındaki adımları ve yanıtları saymak — Bu ekranları iyileştirmek için. Hukuki dayanak: Hizmeti iyileştirmeye ilişkin meşru menfaatimiz" },
+  { key: 'TR update legal basis', text: "• Uygulama güncelleme penceresinin kaç kez gösterildiğini saymak — Doğru çalıştığını kontrol etmek için. Hukuki dayanak: Uygulamayı güncel tutmaya ilişkin meşru menfaatimiz" },
 ]
 const squash = t => t.replace(/\s+/g, ' ')
 function loadTr() {
@@ -519,7 +568,7 @@ function self() {
   const cases = [
     ['date drift in one copy', () => [copies.map((c,i) => i===0 ? {...c, text: c.text.replace(/Last updated:\s*[A-Za-z]+(?: \d{1,2},)? \d{4}/, 'Last updated: June 2026')} : c), columns],
       ([cs]) => /June 2026/.test(cs[0].text)],
-    ['30-day rule dropped from web copy', () => [copies.map(c => c.label.startsWith('web') ? {...c, text: c.text.replace(/deleted automatically after 30 days/ig, 'kept')} : c), columns],
+    ['30-day rule dropped from web copy', () => [copies.map(c => c.label === WEB ? {...c, text: c.text.replace(/deleted automatically after 30 days/ig, 'kept')} : c), columns],
       ([cs]) => !/deleted automatically after 30 days/i.test(cs[1].text)],
     ['under-13 sentence dropped from in-app copy', () => [copies.map(c => c.label.startsWith('constants/legal') ? {...c, text: c.text.replace(/we do not store that date/ig, 'we store it')} : c), columns],
       ([cs]) => !/we do not store that date/i.test(cs[2].text)],
@@ -563,17 +612,17 @@ function self() {
         texts['constants/legal/privacy.tr.js'] += '\nVerileriniz diğer müşterilere hiçbir zaman görünmez.\n'
         return [copies, columns, { flagOn: true, texts }]
       },
-      ([,,w]) => !/never visible to other customers/i.test(w.texts['web/privacy.html'])
+      ([,,w]) => !/never visible to other customers/i.test(w.texts[WEB])
              && /diğer müşterilere hiçbir zaman görünmez/i.test(w.texts['constants/legal/privacy.tr.js'])],
     // ── Check-ins tripwire: the flag on, against copy WITHOUT the disclosure (injected by
     //    stripping the English marker, so the case stays reachable after the policy lands).
     ['check-ins go live without the disclosure',
       () => {
         const texts = { ...realWorld.texts }
-        texts['web/privacy.html'] = texts['web/privacy.html'].replace(/within 150 metres of the place/g, 'nearby')
+        texts[WEB] = texts[WEB].replace(/within 150 metres of the place/g, 'nearby')
         return [copies, columns, { ...realWorld, checkinsOn: true, texts }]
       },
-      ([,,w]) => w.checkinsOn === true && !/within 150 metres of the place/.test(w.texts['web/privacy.html'])],
+      ([,,w]) => w.checkinsOn === true && !/within 150 metres of the place/.test(w.texts[WEB])],
     ['check-ins live, Turkish copy missing the switch',
       () => {
         const texts = { ...realWorld.texts }
@@ -584,17 +633,17 @@ function self() {
     ['check-ins live, a copy not naming Google as recipient of the position',
       () => {
         const texts = { ...realWorld.texts }
-        texts['docs/privacy.html'] = (texts['docs/privacy.html'] ?? '').replace(/independent controller/g, 'partner')
+        texts[PUB] = (texts[PUB] ?? '').replace(/independent controller/g, 'partner')
         return [copies, columns, { ...realWorld, checkinsOn: true, texts }]
       },
-      ([,,w]) => w.checkinsOn === true && !/independent controller/.test(w.texts['docs/privacy.html'] ?? '')],
+      ([,,w]) => w.checkinsOn === true && !/independent controller/.test(w.texts[PUB] ?? '')],
     ['voice input on, docs copy without the microphone line',
       () => {
         const texts = { ...realWorld.texts }
-        texts['docs/privacy.html'] = (texts['docs/privacy.html'] ?? '').replace(/ADA never records or stores audio/g, 'ADA may keep audio')
+        texts[PUB] = (texts[PUB] ?? '').replace(/ADA never records or stores audio/g, 'ADA may keep audio')
         return [copies, columns, { ...realWorld, voiceOn: true, texts }]
       },
-      ([,,w]) => w.voiceOn === true && !/ADA never records or stores audio/.test(w.texts['docs/privacy.html'] ?? '')],
+      ([,,w]) => w.voiceOn === true && !/ADA never records or stores audio/.test(w.texts[PUB] ?? '')],
     ['voice input on, Turkish copy without the microphone line',
       () => {
         const texts = { ...realWorld.texts }
@@ -602,12 +651,34 @@ function self() {
         return [copies, columns, { ...realWorld, voiceOn: true, texts }]
       },
       ([,,w]) => w.voiceOn === true && !/ADA hiçbir zaman ses kaydetmez veya saklamaz/.test(w.texts['constants/legal/privacy.tr.js'])],
-    ['Turkish phone phrase dropped', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('teslimatta aranacak kişi için eklediğiniz telefon numarası, ', '') }],
-      ([,,w]) => !w.trText.includes('teslimatta aranacak kişi için')],
+    ['Turkish phone phrase dropped', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('yazdığınız telefon numarası, ', '') }],
+      ([,,w]) => !w.trText.includes('yazdığınız telefon numarası, ')],
+    ['onboarding counts: 90 days changed in the web copy', () => [copies.map(c => c.label === WEB ? {...c, text: c.text.replace(/automatically after 90 days; the counts/, 'automatically after 60 days; the counts')} : c), columns],
+      ([cs]) => cs.some(c => /60 days; the counts/.test(c.text))],
+    ['onboarding counts: 180 days changed in Turkish', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('ise 180 gün sonra', 'ise 90 gün sonra') }],
+      ([,,w]) => w.trText.includes('ise 90 gün sonra')],
+    ['update pop-up counts: 90 days changed in one copy', () => [copies.map((c,i) => i===0 ? {...c, text: c.text.replace(/the pop-ups work\. They are deleted automatically after 90 days/, 'the pop-ups work. They are deleted automatically after 60 days')} : c), columns],
+      ([cs]) => /the pop-ups work\. They are deleted automatically after 60 days/.test(cs[0].text)],
+    ['guest addresses: one hour changed in one copy', () => [copies.map((c,i) => i===0 ? {...c, text: c.text.replace('signs in within one hour', 'signs in within one day')} : c), columns],
+      ([cs]) => cs[0].text.includes('signs in within one day')],
+    ['guest addresses: one hour changed in Turkish', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('bir saat içinde giriş yapan hesaba', 'bir gün içinde giriş yapan hesaba') }],
+      ([,,w]) => w.trText.includes('bir gün içinde giriş yapan hesaba')],
     ['Turkish address-book sentence reworded', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('en fazla 10 teslimat adresini', 'en fazla 20 teslimat adresini') }],
       ([,,w]) => w.trText.includes('en fazla 20 teslimat adresini')],
   ]
   let bad = 0
+  const doc = v => `<p>Version ${v}</p>`
+  const pendingOk = pendingProblem('x', doc('2026-12-31'), doc('2026-12-28.2')) === null && pendingProblem('x', null, doc('2026-12-31')) === null
+  const pendingRed = pendingProblem('x', doc('2026-12-31'), doc('2026-12-31')) !== null
+  console.log(`    ${pendingOk && pendingRed ? '✓' : '✗'} a pending copy left behind after its release`)
+  if (!(pendingOk && pendingRed)) bad++
+  const releaseOk = releaseProblems([]).length === 0 && releaseProblems(['legal-pending/web/privacy.html']).length === 1
+  console.log(`    ${releaseOk ? '✓' : '✗'} an app update while a public copy is still waiting`)
+  if (!releaseOk) bad++
+  const baseOk = baseProblem('x', 'new', 'old', sha256('old')) === null && baseProblem('x', null, 'old', undefined) === null
+  const baseRed = baseProblem('x', 'new', 'edited', sha256('old')) !== null && baseProblem('x', 'new', 'old', undefined) !== null
+  console.log(`    ${baseOk && baseRed ? '✓' : '✗'} a public page edited while its new text waits`)
+  if (!(baseOk && baseRed)) bad++
   for (const [name, build, landed] of cases) {
     const world = build()
     if (!landed(world)) { console.error(`    ✗ ${name.padEnd(46)} MUTATION DID NOT LAND — the test is broken, not the guard`); bad++; continue }
@@ -615,7 +686,7 @@ function self() {
     if (!found.length) { console.error(`    ✗ ${name.padEnd(46)} mutation landed but the guard stayed GREEN`); bad++; continue }
     console.log(`    ✓ ${name.padEnd(46)} red: ${found[0].slice(0, 90)}`)
   }
-  console.log(`\n  ${cases.length - bad}/${cases.length} failure paths reachable`)
+  console.log(`\n  ${cases.length + 3 - bad}/${cases.length + 3} failure paths reachable`)
   return bad === 0 ? 0 : 1
 }
 
@@ -650,6 +721,9 @@ catch (e) { console.error(`\n  FAIL — ${e.message}`); process.exit(warnOnly ? 
   if (!ok) problems.push('App.js no longer rounds the weather request to 0.1° — the Location section promises "about 10 km". Change the code and all copies together.')
   console.log(`\n  weather precision (App.js ↔ policy)\n    ${ok ? '✓ App.js rounds to 0.1° (~10 km), as the policy says' : '✗ App.js rounding no longer matches "about 10 km"'}`)
 }
+
+problems.push(...pendingProblems(ROOT))
+if (process.argv.includes('--release')) problems.push(...releaseProblems(WAITING))
 
 if (!problems.length) {
   console.log('\n  PASS — the three FILES agree.')
